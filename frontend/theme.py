@@ -6,6 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 
 import streamlit as st
+import streamlit.components.v2 as components_v2
 
 from config.constants import SERIES_DARK, SERIES_LIGHT, STATUS_COLORS
 from config.settings import BASE_DIR
@@ -49,13 +50,68 @@ CHART = {
 }
 
 
-def current_theme() -> str:
-    """'light' or 'dark', following Streamlit's active theme (Settings menu / OS preference)."""
+THEME_STATE_KEY = "_hr_theme"
+
+# Invisible watcher. Streamlit sets `color-scheme` on .stApp as soon as the theme changes (menu -> Light /
+# Dark / System), but it does not rerun the script. This component reports the active scheme to Python
+# (which reruns the page so Plotly charts are redrawn in the right colours) and copies it onto <html>,
+# so pop-ups and dialogs that render outside .stApp follow the theme too.
+_WATCHER_JS = """
+export default function(component) {
+    const { setStateValue, data } = component;
+    window.__hrThemeKnown = data && data.theme;
+    const app = document.querySelector('.stApp');
+    if (!app) return;
+    const sync = () => {
+        const scheme = getComputedStyle(app).colorScheme.includes('dark') ? 'dark' : 'light';
+        const root = document.documentElement;
+        root.style.colorScheme = scheme;
+        root.dataset.hrTheme = scheme;
+        if (scheme !== window.__hrThemeKnown && scheme !== window.__hrThemeSent) {
+            window.__hrThemeSent = scheme;
+            setStateValue('theme', scheme);
+        }
+    };
+    if (window.__hrThemeObserver) window.__hrThemeObserver.disconnect();
+    const observer = new MutationObserver(sync);
+    observer.observe(app, { attributes: true, attributeFilter: ['class', 'style'] });
+    window.__hrThemeObserver = observer;
+    sync();
+    return () => observer.disconnect();
+}
+"""
+
+_watcher = None
+
+
+def _context_theme() -> str | None:
     try:
         theme_type = st.context.theme.type
     except Exception:  # noqa: BLE001 - older Streamlit or unavailable during first run
-        theme_type = None
-    return theme_type if theme_type in ("light", "dark") else "light"
+        return None
+    return theme_type if theme_type in ("light", "dark") else None
+
+
+def current_theme() -> str:
+    """'light' or 'dark', following Streamlit's active theme (main menu / OS preference)."""
+    reported = st.session_state.get(THEME_STATE_KEY)
+    return reported or _context_theme() or "light"
+
+
+def watch_theme() -> None:
+    """Mount the theme watcher (call once per run, before any chart is drawn)."""
+    global _watcher
+    try:
+        if _watcher is None:
+            _watcher = components_v2.component("hr_theme_watcher", js=_WATCHER_JS)
+        with st.sidebar.container(key="hr_theme_watch"):
+            result = _watcher(key="hr_theme_watcher", data={"theme": current_theme()},
+                              on_theme_change=lambda: None)
+        reported = getattr(result, "theme", None)
+        if reported in ("light", "dark"):
+            st.session_state[THEME_STATE_KEY] = reported
+    except Exception:  # noqa: BLE001 - cosmetic; CSS still follows the theme without it
+        pass
 
 
 def chart_palette(theme: str | None = None) -> dict:
@@ -82,7 +138,21 @@ def _base_css(path: Path = CSS_PATH) -> str:
         return ""
 
 
+def _token_css() -> str:
+    """CSS variables that switch instantly with the active theme.
+
+    Every colour is written as ``light-dark(<light>, <dark>)``. The browser resolves it against the
+    ``color-scheme`` Streamlit puts on .stApp, so the custom styling follows the theme switcher at once,
+    without waiting for a script rerun.
+    """
+    light, dark = TOKENS["light"], TOKENS["dark"]
+    lines = [f"  --hr-{name}: light-dark({light[name]}, {dark[name]});" for name in light if name != "shadow"]
+    lines.append(
+        "  --hr-shadow: 0 1px 2px light-dark(rgba(16,24,40,0.04), rgba(0,0,0,0.3)),"
+        " 0 2px 8px light-dark(rgba(16,24,40,0.04), rgba(0,0,0,0));"
+    )
+    return ":root {\n" + "\n".join(lines) + "\n}"
+
+
 def inject_css() -> None:
-    theme = current_theme()
-    tokens = "\n".join(f"  --hr-{k}: {v};" for k, v in TOKENS[theme].items())
-    st.markdown(f"<style>:root {{\n{tokens}\n}}\n{_base_css()}</style>", unsafe_allow_html=True)
+    st.markdown(f"<style>{_token_css()}\n{_base_css()}</style>", unsafe_allow_html=True)

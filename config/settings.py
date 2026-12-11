@@ -38,6 +38,8 @@ class Settings(BaseModel):
     data_source: Literal["json", "api"] = "json"
     data_dir: Path = BASE_DIR / "data"
     export_dir: Path = BASE_DIR / "exports"
+    # AI assistant conversations (saved locally, one JSON file per chat)
+    chat_history_dir: Path = BASE_DIR / "chat_history"
 
     # Reserved for Phase 2. Never displayed in the UI.
     hr_api_base_url: str | None = None
@@ -52,7 +54,7 @@ class Settings(BaseModel):
             raise ValueError("OLLAMA_BASE_URL must start with http:// or https://")
         return value
 
-    @field_validator("data_dir", "export_dir")
+    @field_validator("data_dir", "export_dir", "chat_history_dir")
     @classmethod
     def _resolve_path(cls, value: Path) -> Path:
         path = Path(value)
@@ -72,6 +74,7 @@ class Settings(BaseModel):
             "data_source": "DATA_SOURCE",
             "data_dir": "DATA_DIR",
             "export_dir": "EXPORT_DIR",
+            "chat_history_dir": "CHAT_HISTORY_DIR",
             "hr_api_base_url": "HR_API_BASE_URL",
             "log_level": "LOG_LEVEL",
         }

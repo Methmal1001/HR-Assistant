@@ -26,11 +26,12 @@ def _page_script(target, root):
 
 
 @pytest.fixture(autouse=True)
-def isolated_env(monkeypatch, data_dir):
+def isolated_env(monkeypatch, data_dir, tmp_path):
     """Point the app at the test data and an unreachable Ollama (no real model calls); restored afterwards."""
     from config.settings import get_settings
     monkeypatch.setenv("DATA_DIR", str(data_dir))
     monkeypatch.setenv("OLLAMA_BASE_URL", "http://127.0.0.1:9")
+    monkeypatch.setenv("CHAT_HISTORY_DIR", str(tmp_path / "chats"))
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
@@ -72,6 +73,64 @@ def test_reports_page_generates_preview(data_dir):
     assert not at.exception
     report, content = at.session_state["report_preview"]
     assert report.row_count > 0 and content[:2] == b"PK"
+
+
+def test_chat_is_saved_and_can_be_reopened(data_dir, tmp_path):
+    from config.settings import get_settings
+    from repositories.chat_repository import JsonChatRepository
+    from services.chat_history_service import ChatHistoryService
+
+    at = run_page("frontend.ai_assistant:render_ai_assistant", data_dir)
+    at.chat_input[0].set_value("Who is absent today?").run()
+    assert not at.exception
+
+    history = ChatHistoryService(JsonChatRepository(get_settings().chat_history_dir))
+    saved = history.list()
+    assert len(saved) == 1 and saved[0].title == "Who is absent today?"
+    assert [m.role for m in saved[0].messages] == ["user", "assistant"]
+    assert at.session_state["chat_active_conversation"].id == saved[0].id
+
+    # "New chat" clears the screen; the conversation stays in history.
+    next(b for b in at.button if b.key == "chat_new_top").click().run()
+    assert at.session_state["chat_active_conversation"] is None
+    assert not at.chat_message
+    assert len(history.list()) == 1
+
+    # Re-open it from the history (same callback the sidebar buttons use).
+    from frontend.ai_assistant import ACTIVE_KEY
+    at.session_state[ACTIVE_KEY] = history.get(saved[0].id)
+    at.run()
+    assert not at.exception
+    assert [m.name for m in at.chat_message] == ["user", "assistant"]
+
+
+def test_sidebar_lists_saved_conversations(data_dir):
+    from config.settings import get_settings
+    from repositories.chat_repository import JsonChatRepository
+    from services.chat_history_service import ChatHistoryService
+
+    history = ChatHistoryService(JsonChatRepository(get_settings().chat_history_dir))
+    conv = history.start("Show December attendance")
+    conv.messages.append(history.user_message("Show December attendance"))
+    history.save(conv)
+
+    at = run_page("frontend.ai_assistant:render_chat_sidebar", data_dir)
+    assert not at.exception
+    labels = [b.label for b in at.sidebar.button]
+    assert "New chat" in labels and "Show December attendance" in labels
+    assert any(m.value == '<div class="hr-chat-group">Today</div>' for m in at.sidebar.markdown)
+
+    # Clicking it opens the conversation.
+    next(b for b in at.sidebar.button if b.label == "Show December attendance").click().run()
+    assert at.session_state["chat_active_conversation"].id == conv.id
+
+
+def test_theme_tokens_follow_live_color_scheme():
+    from frontend.theme import TOKENS, _token_css
+    css = _token_css()
+    for name in TOKENS["light"]:
+        assert f"--hr-{name}: " in css
+    assert css.count("light-dark(") >= len(TOKENS["light"])
 
 
 def test_chat_works_when_ollama_offline(data_dir):

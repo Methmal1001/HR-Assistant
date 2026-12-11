@@ -6,12 +6,12 @@ It uses fictional demonstration data only. There are no cloud services, paid API
 | Page | What it does |
 |---|---|
 | **Dashboard** | KPIs for today (headcount, present, absent, late, on leave, attendance rate), monthly attendance chart, status mix, department distribution, monthly leave statistics, recent HR activities, items that need attention |
-| **AI HR Assistant** | Chat in plain language. Figures are calculated in Python; the local LLM only explains them. It can generate Excel reports with a real download button, and shows the data behind each answer |
+| **AI HR Assistant** | Chat in plain language. Figures are calculated in Python; the local LLM only explains them. It can generate Excel reports with a real download button, and shows the data behind each answer. Conversations are saved on this PC: **New chat**, a history list in the sidebar (Today / Yesterday / ...), re-open and delete |
 | **Employee Management** | Search and filter the directory (department, status), with a detail panel showing contact details, tenure, attendance this month and recent leave |
 | **Attendance Management** | Daily register with date and department filters, trend charts and per-employee history (check-in timeline) |
 | **Leave Management** | Request list with filters, current and upcoming leave, analytics. Approve and reject are **demo actions** that only change the current session |
 | **Reports & Analytics** | Daily, Monthly, Department-wise, Employee and Leave Summary reports, each with filters, a preview and a formatted Excel download |
-| **Settings** | Ollama status, model check, connection and model tests, data source info, theme, app info |
+| **Settings** | Ollama status, model check, connection and model tests, data source info, theme, chat history (count, delete all), app info |
 
 ---
 
@@ -127,7 +127,8 @@ How a chat question is answered:
 - **Late** = check-in after 08:45 (the shift starts at 08:30). The rules live in `config/constants.py`.
 - **"Present Today"** on the dashboard counts everyone who attended, on time or late. The card shows the split.
 - **Demo leave approvals** change only the current browser session's in-memory copy. The JSON files are never modified, and the actions are labelled as demonstrations.
-- **Theme:** light and dark are both defined in `.streamlit/config.toml`. Switch with the menu ⋮ → Settings → *Choose app theme*. Cards and charts follow the active theme.
+- **Theme:** light and dark are both defined in `.streamlit/config.toml`. Switch with the ⋮ menu → *System* / *Light* / *Dark*. Custom colours use CSS `light-dark()` so they follow the switch instantly; a small hidden watcher (`frontend/theme.py`) reruns the page so charts are redrawn too.
+- **Chat history:** each conversation is a JSON file in `chat_history/` (set `CHAT_HISTORY_DIR` to move it). It stays on this computer and is excluded from git. Generated Excel reports are stored with the chat so they can be downloaded again.
 - **Charts** use a colour-blind-validated palette, fixed status colours with legends, a single y-axis, and no donut charts.
 - **No tracebacks in the UI.** Every page runs inside an error boundary, and `showErrorDetails = "none"`. Errors are logged to the terminal.
 - **Performance:** the model is warmed up in the background when the app starts. On a CPU-only PC (as on the development machine), expect roughly 30–120 s per answer. Answers stream as they are generated.

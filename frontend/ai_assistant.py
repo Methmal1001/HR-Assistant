@@ -1,4 +1,4 @@
-"""AI HR Assistant chat page (local Ollama)."""
+"""AI HR Assistant chat page (local Ollama) with saved conversation history."""
 
 from __future__ import annotations
 
@@ -11,61 +11,150 @@ import streamlit as st
 from config.constants import SUGGESTED_QUESTIONS
 from frontend.components import chip, esc, html, icon, page_header
 from frontend.state import current_ollama_status, get_services
+from models.chat import ChatMessage, Conversation
+from repositories.chat_repository import ChatHistoryError
+from services.chat_history_service import report_bytes, table_to_frame
 from services.ollama_service import OllamaError
+from utils.formatters import fmt_date
 
 logger = logging.getLogger(__name__)
 
-CHAT_KEY = "chat_messages"
+ACTIVE_KEY = "chat_active_conversation"   # Conversation being shown (None = new, unsaved chat)
 PENDING_KEY = "chat_pending_prompt"
 AVATARS = {"assistant": ":material/smart_toy:", "user": ":material/person:"}
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+MAX_QUESTION = 1000
 
 
-def _messages() -> list[dict]:
-    return st.session_state.setdefault(CHAT_KEY, [])
+# --- state helpers ----------------------------------------------------------------
+def _active() -> Conversation | None:
+    return st.session_state.get(ACTIVE_KEY)
+
+
+def _messages() -> list[ChatMessage]:
+    conv = _active()
+    return conv.messages if conv else []
 
 
 def _ask(question: str) -> None:
     st.session_state[PENDING_KEY] = question
 
 
-def _render_extras(msg: dict, index: int) -> None:
-    if msg.get("report_bytes"):
-        report = msg["report"]
-        st.download_button(
-            f"Download {report.title} (.xlsx)", data=msg["report_bytes"], file_name=report.filename,
-            mime=XLSX_MIME, icon=":material/download:", key=f"chat_dl_{index}", type="primary",
-        )
-    if msg.get("tables"):
-        with st.expander("Data used for this answer", icon=":material/table_view:"):
-            for t_index, table in enumerate(msg["tables"]):
-                st.caption(table.title)
-                st.dataframe(table.data, hide_index=True, width="stretch", key=f"chat_tbl_{index}_{t_index}")
-    if msg.get("meta"):
-        html(f'<div class="hr-msg-meta">{esc(msg["meta"])}</div>')
+def _new_chat() -> None:
+    st.session_state[ACTIVE_KEY] = None
+    st.session_state.pop(PENDING_KEY, None)
 
 
-def _render_history() -> None:
-    for i, msg in enumerate(_messages()):
-        with st.chat_message(msg["role"], avatar=AVATARS[msg["role"]]):
-            if msg["role"] == "user":
-                _user_bubble(msg["content"])
-                continue
-            if msg.get("warning"):
-                st.warning(msg["warning"], icon=":material/cloud_off:")
-            st.markdown(msg["content"])
-            _render_extras(msg, i)
+def _open_chat(conversation_id: str) -> None:
+    try:
+        conv = get_services().chats.get(conversation_id)
+    except ChatHistoryError:
+        conv = None
+    if conv is None:
+        st.toast("That conversation could not be opened.", icon=":material/error:")
+        return
+    st.session_state[ACTIVE_KEY] = conv
 
 
+def _delete_chat(conversation_id: str) -> None:
+    try:
+        get_services().chats.delete(conversation_id)
+    except ChatHistoryError as exc:
+        st.toast(str(exc), icon=":material/error:")
+        return
+    active = _active()
+    if active and active.id == conversation_id:
+        _new_chat()
+    st.toast("Conversation deleted.", icon=":material/delete:")
+
+
+def _save(conv: Conversation) -> None:
+    try:
+        get_services().chats.save(conv)
+    except ChatHistoryError as exc:
+        logger.warning("Chat history not saved: %s", exc)
+        st.toast(f"{exc} The chat continues, but may not appear in history.", icon=":material/warning:")
+
+
+# --- sidebar: conversation list -----------------------------------------------------
+def render_chat_sidebar() -> None:
+    """New chat button and saved conversations, shown in the app sidebar on the assistant page."""
+    svc = get_services()
+    active = _active()
+    try:
+        groups = svc.chats.grouped()
+    except Exception:  # noqa: BLE001 - history is optional; never break the page
+        logger.exception("Could not list chat history")
+        groups = []
+
+    with st.sidebar:
+        st.button("New chat", icon=":material/edit_square:", key="chat_new_side", on_click=_new_chat,
+                  type="primary", width="stretch", disabled=not _messages())
+        if not groups:
+            html('<div class="hr-chat-empty">Your conversations will appear here.</div>')
+            return
+        total = sum(len(items) for _, items in groups)
+        box = st.container(height=380 if total > 9 else "content", border=False, key="chat_list")
+        with box:
+            for label, items in groups:
+                html(f'<div class="hr-chat-group">{esc(label)}</div>')
+                for conv in items:
+                    is_active = bool(active and active.id == conv.id)
+                    st.button(
+                        conv.title, key=f"{'chatactive' if is_active else 'chatitem'}_{conv.id}",
+                        on_click=_open_chat, args=(conv.id,), width="stretch", type="tertiary",
+                        help=f"{conv.question_count} question(s) · last active "
+                             f"{conv.updated_at:%d %b %Y, %H:%M}",
+                    )
+
+
+# --- messages ---------------------------------------------------------------------
 def _user_bubble(text: str) -> None:
     # The marker class lets the stylesheet tell user and assistant messages apart.
     html(f'<div class="hr-role-user">{esc(text)}</div>')
 
 
-def _answer(question: str) -> None:
+def _render_extras(msg: ChatMessage, key: str) -> None:
+    if msg.report:
+        st.download_button(
+            f"Download {msg.report.title} (.xlsx)", data=report_bytes(msg.report), file_name=msg.report.filename,
+            mime=XLSX_MIME, icon=":material/download:", key=f"chat_dl_{key}", type="primary",
+        )
+    if msg.tables:
+        with st.expander("Data used for this answer", icon=":material/table_view:"):
+            for t_index, table in enumerate(msg.tables):
+                st.caption(table.title)
+                st.dataframe(table_to_frame(table), hide_index=True, width="stretch",
+                             key=f"chat_tbl_{key}_{t_index}")
+    if msg.meta:
+        html(f'<div class="hr-msg-meta">{esc(msg.meta)}</div>')
+
+
+def _render_history(conv: Conversation | None) -> None:
+    if not conv:
+        return
+    for i, msg in enumerate(conv.messages):
+        with st.chat_message(msg.role, avatar=AVATARS[msg.role]):
+            if msg.role == "user":
+                _user_bubble(msg.content)
+                continue
+            if msg.warning:
+                st.warning(msg.warning, icon=":material/cloud_off:")
+            st.markdown(msg.content)
+            _render_extras(msg, f"{conv.id}_{i}")
+
+
+def _answer(question: str) -> bool:
+    """Answer one question in the active conversation. Returns True if a new conversation was started."""
     svc = get_services()
-    history = [{"role": m["role"], "content": m["content"]} for m in _messages()]
-    _messages().append({"role": "user", "content": question})
+    conv = _active()
+    created = conv is None
+    if created:
+        conv = svc.chats.start(question)
+        st.session_state[ACTIVE_KEY] = conv
+    history = [{"role": m.role, "content": m.content} for m in conv.messages]
+    conv.messages.append(svc.chats.user_message(question))
+    _save(conv)  # keep the question even if the answer is interrupted
     with st.chat_message("user", avatar=AVATARS["user"]):
         _user_bubble(question)
 
@@ -78,13 +167,12 @@ def _answer(question: str) -> None:
             logger.exception("Failed to build AI context")
             text = "Sorry - I could not read the HR data needed to answer this question. Please try again."
             st.error(text, icon=":material/error:")
-            _messages().append({"role": "assistant", "content": text})
-            return
+            conv.messages.append(svc.chats.assistant_message(text))
+            _save(conv)
+            return created
 
-        msg = {"role": "assistant", "content": "", "tables": context.tables, "report": context.report,
-               "report_bytes": context.report_bytes}
         status = current_ollama_status()
-        text, warning = "", None
+        text, warning, meta = "", None, None
         if status.ready:
             try:
                 stream = svc.ai.stream_answer(context, history)
@@ -92,30 +180,76 @@ def _answer(question: str) -> None:
                     first = next(stream, "")
                 text = st.write_stream(itertools.chain([first], stream))
                 text = text if isinstance(text, str) else "".join(map(str, text))
-                msg["meta"] = f"Answered by {svc.settings.ollama_model} (local) in {time.perf_counter() - started:.1f}s · figures calculated by the application"
+                meta = (f"Answered by {svc.settings.ollama_model} (local) in "
+                        f"{time.perf_counter() - started:.1f}s · figures calculated by the application")
             except OllamaError as exc:
                 logger.warning("Ollama error during chat: %s", exc)
                 warning = f"{exc} Showing the calculated data instead."
                 current_ollama_status(force=True)
             except Exception as exc:  # noqa: BLE001
                 logger.exception("Unexpected chat error")
-                warning = f"The AI model could not complete the answer ({exc.__class__.__name__}). Showing the calculated data instead."
+                warning = (f"The AI model could not complete the answer ({exc.__class__.__name__}). "
+                           "Showing the calculated data instead.")
         else:
             warning = f"{status.message} Showing the calculated data instead."
 
         if warning:
             st.warning(warning, icon=":material/cloud_off:")
-            partial = f"{text}\n\n---\n\n" if text else ""
-            text = partial + svc.ai.fallback_answer(context)
-            st.markdown(svc.ai.fallback_answer(context))
-            msg["warning"] = warning
-            msg["meta"] = "Data-only answer (AI model unavailable)"
+            fallback = svc.ai.fallback_answer(context)
+            text = (f"{text}\n\n---\n\n" if text else "") + fallback
+            st.markdown(fallback)
+            meta = "Data-only answer (AI model unavailable)"
         if not text.strip():
             text = "I could not generate a response. Please try rephrasing your question."
             st.markdown(text)
-        msg["content"] = text
-        _messages().append(msg)
-        _render_extras(msg, len(_messages()) - 1)
+
+        msg = svc.chats.assistant_message(text, tables=context.tables, report=context.report,
+                                          report_data=context.report_bytes, meta=meta, warning=warning)
+        conv.messages.append(msg)
+        _save(conv)
+        _render_extras(msg, f"{conv.id}_{len(conv.messages) - 1}")
+    return created
+
+
+# --- page ---------------------------------------------------------------------------
+def _toolbar(conv: Conversation) -> None:
+    left, c_sug, c_new, c_del = st.columns([5.2, 1.35, 1.2, 0.55], vertical_alignment="center")
+    with left:
+        html(
+            f'<div class="hr-chat-title">{icon("forum")}<div><b>{esc(conv.title)}</b>'
+            f'<span>Started {esc(fmt_date(conv.created_at.date()))} · {conv.question_count} question(s)</span>'
+            f'</div></div>'
+        )
+    with c_sug:
+        with st.popover("Suggestions", icon=":material/lightbulb:", width="stretch"):
+            for i, q in enumerate(SUGGESTED_QUESTIONS):
+                st.button(q, key=f"pop_suggest_{i}", on_click=_ask, args=(q,), width="stretch")
+    with c_new:
+        st.button("New chat", icon=":material/edit_square:", key="chat_new_top", on_click=_new_chat,
+                  width="stretch")
+    with c_del:
+        with st.popover("", icon=":material/delete:", help="Delete this conversation"):
+            st.markdown("**Delete this conversation?**  \nThis removes it from your chat history.")
+            st.button("Delete", icon=":material/delete_forever:", key="chat_delete_confirm",
+                      on_click=_delete_chat, args=(conv.id,), type="primary", width="stretch")
+
+
+def _welcome() -> None:
+    svc = get_services()
+    html(
+        f'<div class="hr-hero"><div class="hr-hero-icon">{icon("smart_toy")}</div>'
+        f'<h2>Hello! I\'m your HR AI Assistant.</h2>'
+        f'<p>I can summarise attendance, find employees, check leave and generate Excel reports. '
+        f'All figures are calculated by the application from {esc(svc.repositories.source_name)}; '
+        f'the local AI model ({esc(svc.settings.ollama_model)}) only explains them - nothing leaves this '
+        f'computer. Your conversations are saved on this PC and listed in the sidebar.</p></div>'
+    )
+    html('<div class="hr-suggest-label">Try asking</div>')
+    cols = st.columns(2, gap="small")
+    for i, q in enumerate(SUGGESTED_QUESTIONS):
+        with cols[i % 2]:
+            st.button(q, key=f"suggest_{i}", on_click=_ask, args=(q,), width="stretch",
+                      icon=":material/chat_bubble:")
 
 
 def render_ai_assistant() -> None:
@@ -137,36 +271,16 @@ def render_ai_assistant() -> None:
     pending = st.session_state.pop(PENDING_KEY, None)
     question = (prompt or pending or "").strip()
 
-    messages = _messages()
-    if messages or question:
-        c1, c2, c3 = st.columns([6, 1.3, 1.3])
-        with c2:
-            with st.popover("Suggestions", icon=":material/lightbulb:", width="stretch"):
-                for i, q in enumerate(SUGGESTED_QUESTIONS):
-                    st.button(q, key=f"pop_suggest_{i}", on_click=_ask, args=(q,), width="stretch")
-        with c3:
-            if st.button("Clear chat", icon=":material/delete_sweep:", width="stretch"):
-                st.session_state[CHAT_KEY] = []
-                st.rerun()
-    else:
-        html(
-            f'<div class="hr-hero"><div class="hr-hero-icon">{icon("smart_toy")}</div>'
-            f'<h2>Hello! I\'m your HR AI Assistant.</h2>'
-            f'<p>I can summarise attendance, find employees, check leave and generate Excel reports. '
-            f'All figures are calculated by the application from {esc(svc.repositories.source_name)}; '
-            f'the local AI model ({esc(svc.settings.ollama_model)}) only explains them - nothing leaves this computer.</p></div>'
-        )
-        html('<div class="hr-suggest-label">Try asking</div>')
-        cols = st.columns(2, gap="small")
-        for i, q in enumerate(SUGGESTED_QUESTIONS):
-            with cols[i % 2]:
-                st.button(q, key=f"suggest_{i}", on_click=_ask, args=(q,), width="stretch",
-                          icon=":material/chat_bubble:")
+    conv = _active()
+    if conv and conv.messages:
+        _toolbar(conv)
+    elif not question:
+        _welcome()
 
-    _render_history()
+    _render_history(conv)
 
     if question:
-        if len(question) > 1000:
-            st.warning("Please keep questions under 1,000 characters.", icon=":material/warning:")
-        else:
-            _answer(question)
+        if len(question) > MAX_QUESTION:
+            st.warning(f"Please keep questions under {MAX_QUESTION:,} characters.", icon=":material/warning:")
+        elif _answer(question):
+            st.rerun()  # show the new conversation in the sidebar list and the toolbar

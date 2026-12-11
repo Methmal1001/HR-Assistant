@@ -10,8 +10,10 @@ from dataclasses import dataclass
 
 from config.settings import Settings
 from repositories.base import RepositoryBundle
+from repositories.chat_repository import JsonChatRepository
 from repositories.factory import create_repositories
 from services.attendance_service import AttendanceService
+from services.chat_history_service import ChatHistoryService
 from services.dashboard_service import DashboardService
 from services.employee_service import EmployeeService
 from services.hr_ai_service import HRAIService
@@ -31,6 +33,7 @@ class ServiceContainer:
     dashboard: DashboardService
     ollama: OllamaService
     ai: HRAIService
+    chats: ChatHistoryService
 
 
 def build_container(settings: Settings, repositories: RepositoryBundle | None = None) -> ServiceContainer:
@@ -48,4 +51,5 @@ def build_container(settings: Settings, repositories: RepositoryBundle | None = 
         num_ctx=settings.ollama_num_ctx,
     )
     ai = HRAIService(ollama, employees, attendance, leave, reports, settings.app_name, settings.company_name)
-    return ServiceContainer(settings, repos, employees, attendance, leave, reports, dashboard, ollama, ai)
+    chats = ChatHistoryService(JsonChatRepository(settings.chat_history_dir))
+    return ServiceContainer(settings, repos, employees, attendance, leave, reports, dashboard, ollama, ai, chats)

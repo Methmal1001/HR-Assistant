@@ -11,12 +11,43 @@ from config.constants import APP_PHASE, APP_VERSION
 from frontend.components import card, card_title, chip, html
 from frontend.state import current_ollama_status, get_services, reload_services
 from frontend.theme import current_theme
+from repositories.chat_repository import ChatHistoryError
 from services.ollama_service import OllamaError
 from utils.formatters import esc, fmt_date
 
 
 def _dl(rows: list[tuple[str, str]]) -> None:
     html('<dl class="hr-dl">' + "".join(f"<dt>{esc(k)}</dt><dd>{v}</dd>" for k, v in rows) + "</dl>")
+
+
+def _delete_all_chats() -> None:
+    svc = get_services()
+    try:
+        count = svc.chats.delete_all()
+    except ChatHistoryError as exc:
+        st.toast(str(exc), icon=":material/error:")
+        return
+    st.session_state.pop("chat_active_conversation", None)
+    st.toast(f"Deleted {count} conversation(s).", icon=":material/delete:")
+
+
+def _chat_history_card(svc) -> None:
+    try:
+        conversations = svc.chats.list()
+    except Exception:  # noqa: BLE001
+        conversations = []
+    card_title("AI Chat History", "Conversations are saved on this computer only")
+    _dl([
+        ("Saved conversations", str(len(conversations))),
+        ("Last activity", esc(f"{conversations[0].updated_at:%d %b %Y, %H:%M}") if conversations else "-"),
+        ("Folder", esc(svc.settings.chat_history_dir.name + "/")),
+    ])
+    st.write("")
+    with st.popover("Delete all conversations", icon=":material/delete_sweep:", width="stretch",
+                    disabled=not conversations):
+        st.markdown(f"**Delete all {len(conversations)} conversation(s)?**  \nThis cannot be undone.")
+        st.button("Delete all", icon=":material/delete_forever:", key="chat_delete_all", type="primary",
+                  on_click=_delete_all_chats, width="stretch")
 
 
 def render_settings() -> None:
@@ -94,9 +125,11 @@ def render_settings() -> None:
         _dl([("Current theme", "Dark" if theme == "dark" else "Light")])
         st.write("")
         st.markdown(
-            "To switch theme, open the **⋮ menu** (top-right) → **Settings** → **Choose app theme** and pick "
-            "*Light*, *Dark* or *Use system setting*. Cards and charts adapt automatically."
+            "To switch theme, open the **⋮ menu** (top-right) and pick **System**, **Light** or **Dark**. "
+            "Cards, the sidebar and charts switch immediately."
         )
+    with c3, card("set_chats"):
+        _chat_history_card(svc)
     with c4, card("set_about"):
         card_title("About", s.app_name)
         _dl([

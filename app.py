@@ -23,7 +23,7 @@ st.set_page_config(
 )
 
 from frontend import nav  # noqa: E402  (imports after set_page_config)
-from frontend.ai_assistant import render_ai_assistant  # noqa: E402
+from frontend.ai_assistant import render_ai_assistant, render_chat_sidebar  # noqa: E402
 from frontend.attendance import render_attendance  # noqa: E402
 from frontend.components import esc, guarded, html  # noqa: E402
 from frontend.dashboard import render_dashboard  # noqa: E402
@@ -32,7 +32,7 @@ from frontend.leave_management import render_leave  # noqa: E402
 from frontend.reports import render_reports  # noqa: E402
 from frontend.settings import render_settings  # noqa: E402
 from frontend.state import current_ollama_status, get_services, reload_services, warm_up_model  # noqa: E402
-from frontend.theme import inject_css  # noqa: E402
+from frontend.theme import inject_css, watch_theme  # noqa: E402
 from repositories.base import DataLoadError  # noqa: E402
 from utils.formatters import fmt_date  # noqa: E402
 from utils.helpers import setup_logging  # noqa: E402
@@ -119,7 +119,10 @@ def main() -> None:
         "Insights": [pages["reports"]],
         "System": [pages["settings"]],
     })
+    if current.url_path == "assistant":
+        render_chat_sidebar()
     _sidebar_footer()
+    watch_theme()  # hidden; placed last in the sidebar so it adds no visible gap
     current.run()
 
 

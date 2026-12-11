@@ -16,3 +16,6 @@ exports/*
 .idea/
 .DS_Store
 Thumbs.db
+
+# Saved AI assistant conversations (local only)
+chat_history/

@@ -21,6 +21,9 @@ html, body, [class*="css"], .stApp {
 footer, [data-testid="stDecoration"] { display: none !important; }
 header[data-testid="stHeader"] { background: transparent; }
 
+/* Invisible theme watcher (see frontend/theme.py) */
+.st-key-hr_theme_watch { display: none !important; }
+
 /* ---------- Sidebar ------------------------------------------------- */
 section[data-testid="stSidebar"] {
   background: var(--hr-sidebar);
@@ -57,6 +60,50 @@ section[data-testid="stSidebar"] [data-testid="stSidebarNav"] a[aria-current="pa
   line-height: 1.5;
 }
 .hr-side-footer b { color: var(--hr-text); font-weight: 600; }
+
+/* ---------- Chat history (sidebar, assistant page) -------------------- */
+.hr-chat-group {
+  font-size: 0.66rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--hr-muted); padding: 0.75rem 0 0.25rem 0.6rem; line-height: 1.2;
+}
+.hr-chat-empty { font-size: 0.78rem; color: var(--hr-muted); padding: 0.2rem 0.6rem; }
+.st-key-chat_list { gap: 0.15rem !important; }
+/* Streamlit pulls markdown blocks up with a negative margin; undo it for the group labels */
+[data-testid="stMarkdownContainer"]:has(> .hr-chat-group),
+[data-testid="stMarkdownContainer"]:has(> .hr-chat-empty) { margin-bottom: 0 !important; }
+[class*="st-key-chatitem_"] button, [class*="st-key-chatactive_"] button {
+  width: 100%;
+  justify-content: flex-start;
+  padding: 0.38rem 0.6rem !important;
+  border-radius: 9px;
+  color: var(--hr-text-2) !important;
+  font-weight: 500 !important;
+  min-height: 0;
+}
+[class*="st-key-chatitem_"] button p, [class*="st-key-chatactive_"] button p {
+  font-size: 0.84rem;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left;
+}
+[class*="st-key-chatitem_"] button > div, [class*="st-key-chatactive_"] button > div { min-width: 0; width: 100%; }
+[class*="st-key-chatitem_"] button:hover { background: var(--hr-neutral-soft); color: var(--hr-text) !important; }
+[class*="st-key-chatactive_"] button {
+  background: var(--hr-accent-soft);
+  color: var(--hr-accent) !important;
+  font-weight: 600 !important;
+}
+
+/* Conversation title row above the messages */
+.hr-chat-title { display: flex; align-items: center; gap: 0.6rem; min-width: 0; }
+.hr-chat-title .msr {
+  font-size: 20px; color: var(--hr-accent); background: var(--hr-accent-soft);
+  border-radius: 10px; padding: 0.4rem;
+}
+.hr-chat-title b {
+  display: block; color: var(--hr-text); font-size: 0.98rem;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.hr-chat-title > div { min-width: 0; }
+.hr-chat-title span { display: block; font-size: 0.74rem; color: var(--hr-muted); }
 
 /* ---------- Icons (Material Symbols font bundled with Streamlit) ----- */
 .msr {

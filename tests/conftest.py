@@ -22,7 +22,7 @@ def data_dir(tmp_path_factory) -> Path:
 
 @pytest.fixture()
 def settings(data_dir, tmp_path) -> Settings:
-    return Settings(data_dir=data_dir, export_dir=tmp_path / "exports",
+    return Settings(data_dir=data_dir, export_dir=tmp_path / "exports", chat_history_dir=tmp_path / "chats",
                     ollama_base_url="http://127.0.0.1:9", ollama_timeout=2)
 
 
