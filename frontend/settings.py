@@ -13,7 +13,7 @@ from frontend.state import current_ollama_status, get_services, reload_services
 from frontend.theme import current_theme
 from repositories.chat_repository import ChatHistoryError
 from services.ollama_service import OllamaError
-from utils.formatters import esc, fmt_date
+from utils.formatters import esc, fmt_date, fmt_datetime
 
 
 def _dl(rows: list[tuple[str, str]]) -> None:
@@ -39,7 +39,7 @@ def _chat_history_card(svc) -> None:
     card_title("AI Chat History", "Conversations are saved on this computer only")
     _dl([
         ("Saved conversations", str(len(conversations))),
-        ("Last activity", esc(f"{conversations[0].updated_at:%d %b %Y, %H:%M}") if conversations else "-"),
+        ("Last activity", esc(fmt_datetime(conversations[0].updated_at)) if conversations else "-"),
         ("Folder", esc(svc.settings.chat_history_dir.name + "/")),
     ])
     st.write("")

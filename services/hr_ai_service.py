@@ -17,13 +17,15 @@ from typing import Iterable, Iterator
 
 import pandas as pd
 
-from config.constants import ATTENDANCE_RATE_DEFINITION, DEPARTMENT_PATTERNS, LATE_AFTER, SHIFT_START
+from config.constants import (
+    ABSENT_CUTOFF, ATTENDANCE_RATE_DEFINITION, DEPARTMENT_PATTERNS, LATE_AFTER, SHIFT_START,
+)
 from services.attendance_service import AttendanceService
 from services.employee_service import EmployeeService
 from services.leave_service import LeaveService
 from services.ollama_service import OllamaService
 from services.report_service import GeneratedReport, ReportError, ReportRequest, ReportService, ReportType
-from utils.formatters import fmt_date, fmt_month, fmt_pct, fmt_time
+from utils.formatters import fmt_date, fmt_datetime, fmt_month, fmt_pct, fmt_time
 from utils.helpers import month_bounds, parse_date, parse_month
 
 logger = logging.getLogger(__name__)
@@ -75,7 +77,7 @@ def table_text(df: pd.DataFrame, max_rows: int = MAX_TABLE_ROWS) -> str:
         if isinstance(v, pd.Timestamp):
             return v.strftime("%d %b %Y")
         if isinstance(v, dt.time):
-            return v.strftime("%H:%M")
+            return v.strftime("%I:%M %p")
         if isinstance(v, float):
             return f"{v:g}"
         return str(v).replace("|", "/")
@@ -177,19 +179,27 @@ class HRAIService:
         start, end = self.attendance.date_range()
         lv = self.leave.summary()
         return "\n".join([
-            f"Reference date (\"today\"): {fmt_date(ref, long=True)} - the latest date in the HR data.",
+            f"Current date and time: {fmt_datetime(self.attendance.snapshot)}. Reference date (\"today\"): "
+            f"{fmt_date(ref, long=True)} - the latest working day in the HR data."
+            + (" Today's attendance is live: it shows check-ins up to the current time." if ref == self.attendance.snapshot.date() else ""),
             f"Attendance data covers {fmt_date(start)} to {fmt_date(end)} (weekdays only).",
             f"Workforce: {head['current']} current employees ({status_txt}). "
             f"{head['resigned']} former employee(s) with status Resigned are NOT counted as current.",
             f"Current employees by department: {dept_txt}.",
             f"Today's attendance (all departments): {s.scheduled} scheduled; {s.attended} attended "
             f"({s.present} on time + {s.late} late); {s.absent} absent; {s.on_leave} on approved leave; "
-            f"attendance rate {fmt_pct(s.rate)}.",
+            f"{self._not_in_text(s)}attendance rate {fmt_pct(s.rate)}.",
             f"Leave requests (all time): {lv['total']} total - {lv['pending']} pending, {lv['approved']} approved, "
             f"{lv['rejected']} rejected. Employees on approved leave today: {lv['on_leave_today']}.",
             f"Rules: shift starts {fmt_time(SHIFT_START)}; check-in after {fmt_time(LATE_AFTER)} = Late. "
             f"{ATTENDANCE_RATE_DEFINITION}",
         ])
+
+    def _not_in_text(self, s) -> str:
+        if not s.not_checked_in:
+            return ""
+        return (f"{s.not_checked_in} not checked in yet as of {fmt_time(self.attendance.snapshot.time())} "
+                f"(they may still arrive; counted as Absent only after {fmt_time(ABSENT_CUTOFF)}); ")
 
     def _day_or_note(self, day: dt.date) -> tuple[bool, str]:
         start, end = self.attendance.date_range()
@@ -208,7 +218,7 @@ class HRAIService:
         scope = dept or "all departments"
         lines = [f"ATTENDANCE on {fmt_date(day, long=True)} ({scope}): {s.scheduled} scheduled, "
                  f"{s.attended} attended ({s.present} on time, {s.late} late), {s.absent} absent, "
-                 f"{s.on_leave} on approved leave, attendance rate {fmt_pct(s.rate)}."]
+                 f"{s.on_leave} on approved leave, {self._not_in_text(s)}attendance rate {fmt_pct(s.rate)}."]
         if not dept:
             ds = self.attendance.department_summary(day, day)
             t = ds[["department", "Scheduled", "Present", "Late", "Absent", "On Leave", "Attendance %"]].rename(

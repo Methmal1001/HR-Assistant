@@ -38,6 +38,8 @@ class Settings(BaseModel):
     data_source: Literal["json", "api"] = "json"
     data_dir: Path = BASE_DIR / "data"
     export_dir: Path = BASE_DIR / "exports"
+    # Regenerate the fictional demo data each day so it always runs up to today (json source only)
+    demo_data_auto_refresh: bool = True
     # AI assistant conversations (saved locally, one JSON file per chat)
     chat_history_dir: Path = BASE_DIR / "chat_history"
 
@@ -74,6 +76,7 @@ class Settings(BaseModel):
             "data_source": "DATA_SOURCE",
             "data_dir": "DATA_DIR",
             "export_dir": "EXPORT_DIR",
+            "demo_data_auto_refresh": "DEMO_DATA_AUTO_REFRESH",
             "chat_history_dir": "CHAT_HISTORY_DIR",
             "hr_api_base_url": "HR_API_BASE_URL",
             "log_level": "LOG_LEVEL",

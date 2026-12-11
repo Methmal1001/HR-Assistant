@@ -144,7 +144,7 @@ def render_leave() -> None:
     svc = get_services()
     s = svc.leave.summary()
     page_header("Leave Management", "Leave requests, approvals and leave analytics", "beach_access",
-                svc.leave.reference_date)
+                svc.attendance.as_of())
     demo_notice("Approve / reject actions on this page are demonstration features. They only change this "
                 "browser session's copy of the sample data and are not real company operations.")
     kpi_cards([

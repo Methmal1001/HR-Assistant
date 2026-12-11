@@ -34,7 +34,7 @@ from frontend.settings import render_settings  # noqa: E402
 from frontend.state import current_ollama_status, get_services, reload_services, warm_up_model  # noqa: E402
 from frontend.theme import inject_css, watch_theme  # noqa: E402
 from repositories.base import DataLoadError  # noqa: E402
-from utils.formatters import fmt_date  # noqa: E402
+from utils.formatters import fmt_date_or_datetime  # noqa: E402
 from utils.helpers import setup_logging  # noqa: E402
 
 logger = logging.getLogger("hr_assistant")
@@ -62,7 +62,7 @@ def _sidebar_footer() -> None:
         html(
             '<div class="hr-side-footer">'
             f'<div><span class="hr-dot" style="background:{dot}"></span>&nbsp; <b>{text}</b></div>'
-            f'<div style="margin-top:.35rem">Data as of <b>{esc(fmt_date(svc.attendance.reference_date()))}</b></div>'
+            f'<div style="margin-top:.35rem">Data as of <b>{esc(fmt_date_or_datetime(svc.attendance.as_of()))}</b></div>'
             '<div>Fictional demonstration data</div>'
             '</div>'
         )

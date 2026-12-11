@@ -12,6 +12,10 @@ APP_TAGLINE = "Workforce insights powered by local AI"
 SHIFT_START = time(8, 30)
 LATE_AFTER = time(8, 45)  # check-in strictly after this time counts as "Late"
 SHIFT_END = time(17, 0)
+# Today's attendance follows the clock: until this time, employees without a check-in are
+# "Not Checked In" (they may still arrive); after it they count as "Absent".
+ABSENT_CUTOFF = time(12, 0)
+NOT_CHECKED_IN = "Not Checked In"
 
 ATTENDANCE_RATE_DEFINITION = (
     "Attendance rate = (Present + Late) / (Scheduled employees - On approved leave)."
@@ -82,5 +86,5 @@ STATUS_COLORS = {
     "critical": "#dc3c3d",
 }
 
-ATTENDANCE_STATUS_ORDER = ["Present", "Late", "Absent", "On Leave"]
+ATTENDANCE_STATUS_ORDER = ["Present", "Late", "Absent", "On Leave", "Not Checked In"]
 LEAVE_STATUS_ORDER = ["Pending", "Approved", "Rejected"]

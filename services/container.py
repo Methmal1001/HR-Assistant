@@ -6,6 +6,9 @@ happens in `repositories.factory.create_repositories`, nowhere else.
 
 from __future__ import annotations
 
+import datetime as dt
+import logging
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from config.settings import Settings
@@ -15,6 +18,7 @@ from repositories.factory import create_repositories
 from services.attendance_service import AttendanceService
 from services.chat_history_service import ChatHistoryService
 from services.dashboard_service import DashboardService
+from services.demo_data import refresh_if_stale
 from services.employee_service import EmployeeService
 from services.hr_ai_service import HRAIService
 from services.leave_service import LeaveService
@@ -36,10 +40,16 @@ class ServiceContainer:
     chats: ChatHistoryService
 
 
-def build_container(settings: Settings, repositories: RepositoryBundle | None = None) -> ServiceContainer:
+def build_container(settings: Settings, repositories: RepositoryBundle | None = None,
+                    clock: Callable[[], dt.datetime] = dt.datetime.now) -> ServiceContainer:
+    if repositories is None and settings.data_source == "json" and settings.demo_data_auto_refresh:
+        try:
+            refresh_if_stale(settings.data_dir, clock().date())
+        except Exception:  # noqa: BLE001 - keep the existing data if the refresh fails
+            logging.getLogger(__name__).exception("Demo data refresh failed; using existing data")
     repos = repositories or create_repositories(settings)
     employees = EmployeeService(repos.employees)
-    attendance = AttendanceService(repos.attendance, employees)
+    attendance = AttendanceService(repos.attendance, employees, clock=clock)
     leave = LeaveService(repos.leave, employees, attendance.reference_date)
     reports = ReportService(employees, attendance, leave, settings.company_name)
     dashboard = DashboardService(employees, attendance, leave)

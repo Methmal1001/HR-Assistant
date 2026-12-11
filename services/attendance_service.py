@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import datetime as dt
+from collections.abc import Callable
 from dataclasses import asdict, dataclass
 
 import pandas as pd
 
-from config.constants import ATTENDANCE_STATUS_ORDER, SHIFT_START
+from config.constants import ABSENT_CUTOFF, ATTENDANCE_STATUS_ORDER, NOT_CHECKED_IN, SHIFT_START
 from repositories.base import AttendanceRepository
 from services.employee_service import EmployeeService
 from utils.helpers import time_to_minutes
@@ -34,6 +35,7 @@ class AttendanceSummary:
     late: int
     absent: int
     on_leave: int
+    not_checked_in: int = 0
 
     @property
     def attended(self) -> int:
@@ -48,13 +50,18 @@ class AttendanceSummary:
 
 
 class AttendanceService:
-    def __init__(self, repository: AttendanceRepository, employees: EmployeeService):
+    def __init__(self, repository: AttendanceRepository, employees: EmployeeService,
+                 clock: Callable[[], dt.datetime] = dt.datetime.now):
         self._repo = repository
         self._employees = employees
+        self._clock = clock
         self._df = pd.DataFrame(columns=ATTENDANCE_COLUMNS)
+        self.snapshot: dt.datetime = clock()
         self.refresh()
 
     def refresh(self) -> None:
+        """Rebuild the attendance table as of the current time (see `_apply_clock`)."""
+        self.snapshot = self._clock().replace(second=0, microsecond=0)
         records = self._repo.get_all()
         shift_start = time_to_minutes(SHIFT_START)
         rows = [
@@ -77,12 +84,40 @@ class AttendanceService:
         if df.empty:
             self._df = pd.DataFrame(columns=ATTENDANCE_COLUMNS)
             return
+        df = self._apply_clock(df)
         emp = self._employees.dataframe()[["employee_id", "employee_name", "department", "designation"]]
         df = df.merge(emp, on="employee_id", how="left")
         df["employee_name"] = df["employee_name"].fillna("Unknown employee")
         df["department"] = df["department"].fillna("Unassigned")
         df["designation"] = df["designation"].fillna("-")
         self._df = df[ATTENDANCE_COLUMNS].sort_values(["date", "employee_id"], ignore_index=True)
+
+    def _apply_clock(self, df: pd.DataFrame) -> pd.DataFrame:
+        """Show today's attendance as it stands right now.
+
+        Records for today can contain times later than the current time (the demo data plans the
+        whole day). Those have not happened yet: a check-in after now means the employee has not
+        checked in yet, a check-out after now means they are still at work, and nobody counts as
+        absent before ABSENT_CUTOFF. Past days are unchanged.
+        """
+        now = self.snapshot
+        today = df["date"] == pd.Timestamp(now.date())
+        if not today.any():
+            return df
+        df = df.copy()
+        later = lambda col: df[col].map(lambda t: t is not None and not pd.isna(t) and t > now.time())  # noqa: E731
+        not_in = today & (later("check_in") | ((df["status"] == "Absent") & (now.time() < ABSENT_CUTOFF)))
+        df.loc[not_in, ["status"]] = NOT_CHECKED_IN
+        df.loc[not_in, ["check_in", "check_out", "work_hours"]] = None
+        df.loc[not_in, "minutes_late"] = 0
+        still_working = today & ~not_in & later("check_out")
+        df.loc[still_working, ["check_out", "work_hours"]] = None
+        return df
+
+    def as_of(self) -> dt.date | dt.datetime:
+        """When the figures are valid: the current time when the data reaches today, else the last data date."""
+        ref = self.reference_date()
+        return self.snapshot if ref == self.snapshot.date() else ref
 
     # --- Basic accessors --------------------------------------------------------
     @property
@@ -146,6 +181,7 @@ class AttendanceService:
             late=int(counts.get("Late", 0)),
             absent=int(counts.get("Absent", 0)),
             on_leave=int(counts.get("On Leave", 0)),
+            not_checked_in=int(counts.get(NOT_CHECKED_IN, 0)),
         )
 
     def daily_summary(self, day: dt.date, department: str | None = None) -> AttendanceSummary:

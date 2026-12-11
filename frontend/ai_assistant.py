@@ -15,7 +15,7 @@ from models.chat import ChatMessage, Conversation
 from repositories.chat_repository import ChatHistoryError
 from services.chat_history_service import report_bytes, table_to_frame
 from services.ollama_service import OllamaError
-from utils.formatters import fmt_date
+from utils.formatters import fmt_datetime
 
 logger = logging.getLogger(__name__)
 
@@ -104,7 +104,7 @@ def render_chat_sidebar() -> None:
                         conv.title, key=f"{'chatactive' if is_active else 'chatitem'}_{conv.id}",
                         on_click=_open_chat, args=(conv.id,), width="stretch", type="tertiary",
                         help=f"{conv.question_count} question(s) · last active "
-                             f"{conv.updated_at:%d %b %Y, %H:%M}",
+                             f"{fmt_datetime(conv.updated_at)}",
                     )
 
 
@@ -217,7 +217,7 @@ def _toolbar(conv: Conversation) -> None:
     with left:
         html(
             f'<div class="hr-chat-title">{icon("forum")}<div><b>{esc(conv.title)}</b>'
-            f'<span>Started {esc(fmt_date(conv.created_at.date()))} · {conv.question_count} question(s)</span>'
+            f'<span>Started {esc(fmt_datetime(conv.created_at))} · {conv.question_count} question(s)</span>'
             f'</div></div>'
         )
     with c_sug:
@@ -259,22 +259,25 @@ def render_ai_assistant() -> None:
         chip(f"{svc.settings.ollama_model} · online", "ok", "bolt") if status.ready
         else chip("Model unavailable" if status.running else "Ollama offline", "bad", "cloud_off")
     )
-    page_header("AI HR Assistant", "Ask questions in plain language - answers use your HR data, calculated locally",
-                "smart_toy", svc.attendance.reference_date(), extra_chips=[model_chip])
+    # chat_input is pinned to the bottom of the page wherever it is called.
+    prompt = st.chat_input("Ask about employees, attendance, leave or reports...")
+    pending = st.session_state.pop(PENDING_KEY, None)
+    question = (prompt or pending or "").strip()
+    conv = _active()
+
+    # Header + conversation toolbar stay pinned to the top while the messages scroll (see style.css).
+    with st.container(key="chat_header"):
+        page_header("AI HR Assistant",
+                    "Ask questions in plain language - answers use your HR data, calculated locally",
+                    "smart_toy", svc.attendance.as_of(), extra_chips=[model_chip])
+        if conv and conv.messages:
+            _toolbar(conv)
 
     if not status.ready:
         st.warning(f"{status.message} You can still ask questions: the assistant will show the calculated "
                    "HR figures without an AI-written explanation.", icon=":material/cloud_off:")
 
-    # chat_input is pinned to the bottom of the page wherever it is called.
-    prompt = st.chat_input("Ask about employees, attendance, leave or reports...")
-    pending = st.session_state.pop(PENDING_KEY, None)
-    question = (prompt or pending or "").strip()
-
-    conv = _active()
-    if conv and conv.messages:
-        _toolbar(conv)
-    elif not question:
+    if not (conv and conv.messages) and not question:
         _welcome()
 
     _render_history(conv)

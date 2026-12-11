@@ -26,12 +26,14 @@ def render_dashboard() -> None:
     today = k["date"]
     prev = k["previous"]
 
-    page_header("HR Dashboard", f"Workforce overview for {svc.settings.company_name}", "space_dashboard", today)
+    page_header("HR Dashboard", f"Workforce overview for {svc.settings.company_name}", "space_dashboard", svc.attendance.as_of())
 
     kpi_cards([
         KPI("Total Employees", f"{k['total_employees']}", "Current workforce (excl. resigned)", "groups", "blue"),
         KPI("Present Today", f"{k['present']}",
-            f"{k['present_on_time']} on time · {k['late']} late", "how_to_reg", "green"),
+            f"{k['present_on_time']} on time · {k['late']} late"
+            + (f" · {k['not_checked_in']} not checked in yet" if k.get("not_checked_in") else ""),
+            "how_to_reg", "green"),
         KPI("Absent Today", f"{k['absent']}",
             delta_html(k["absent"], prev.absent if prev else None, higher_is_better=False), "person_off", "red"),
         KPI("Late Arrivals", f"{k['late']}",
@@ -65,7 +67,8 @@ def render_dashboard() -> None:
         card_title("Attendance Status - Today", fmt_date(today, long=True))
         s = svc.attendance.daily_summary(today)
         charts.show(charts.status_bars({"Present": s.present, "Late": s.late, "Absent": s.absent,
-                                        "On Leave": s.on_leave}, height=215), "dash_status")
+                                        "On Leave": s.on_leave, "Not Checked In": s.not_checked_in},
+                                       height=215), "dash_status")
         absent = svc.attendance.records(today, today, statuses=["Absent"])
         if len(absent):
             html('<div class="hr-card-sub" style="margin-top:.4rem"><b>Absent today</b></div>')

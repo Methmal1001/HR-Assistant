@@ -14,6 +14,18 @@ def fmt_date(value: dt.date | None, long: bool = False) -> str:
     return value.strftime("%A, %d %B %Y" if long else "%d %b %Y")
 
 
+def fmt_datetime(value: dt.datetime | None) -> str:
+    """Date and time in the app's display format, e.g. "11 Dec 2026, 09:45 AM"."""
+    if value is None:
+        return "-"
+    return value.strftime("%d %b %Y, %I:%M %p")
+
+
+def fmt_date_or_datetime(value: dt.date | dt.datetime | None) -> str:
+    """Datetimes get a time ("11 Dec 2026, 09:45 AM"); plain dates do not ("10 Dec 2026")."""
+    return fmt_datetime(value) if isinstance(value, dt.datetime) else fmt_date(value)
+
+
 def fmt_month(year: int, month: int) -> str:
     return dt.date(year, month, 1).strftime("%B %Y")
 
@@ -27,7 +39,8 @@ def fmt_int(value: float | int | None) -> str:
 
 
 def fmt_time(value: dt.time | None) -> str:
-    return "-" if value is None else value.strftime("%H:%M")
+    """Clock time in 12-hour format, e.g. "08:42 AM"."""
+    return "-" if value is None else value.strftime("%I:%M %p")
 
 
 def fmt_days(value: float) -> str:

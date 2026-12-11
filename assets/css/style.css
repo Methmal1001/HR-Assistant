@@ -84,13 +84,31 @@ section[data-testid="stSidebar"] [data-testid="stSidebarNav"] a[aria-current="pa
   font-size: 0.84rem;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left;
 }
-[class*="st-key-chatitem_"] button > div, [class*="st-key-chatactive_"] button > div { min-width: 0; width: 100%; }
+[class*="st-key-chatitem_"] button > div, [class*="st-key-chatactive_"] button > div {
+  min-width: 0; width: 100%; justify-content: flex-start !important;
+}
+[class*="st-key-chatitem_"] button [data-testid="stMarkdownContainer"],
+[class*="st-key-chatactive_"] button [data-testid="stMarkdownContainer"] { width: 100%; min-width: 0; text-align: left; }
 [class*="st-key-chatitem_"] button:hover { background: var(--hr-neutral-soft); color: var(--hr-text) !important; }
 [class*="st-key-chatactive_"] button {
   background: var(--hr-accent-soft);
   color: var(--hr-accent) !important;
   font-weight: 600 !important;
 }
+
+/* AI assistant: header + toolbar stay visible while the conversation scrolls */
+/* Streamlit wraps keyed containers in a same-height .stLayoutWrapper, so the wrapper is what sticks
+   (stMain is the scrolling element). */
+[data-testid="stLayoutWrapper"]:has(> .st-key-chat_header) {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: var(--hr-page);
+  margin-top: -0.6rem;
+  border-bottom: 1px solid var(--hr-border);
+}
+.st-key-chat_header { padding: 0.6rem 0 0.7rem 0; gap: 0.5rem; }
+.st-key-chat_header .hr-header { margin-bottom: 0.2rem; }
 
 /* Conversation title row above the messages */
 .hr-chat-title { display: flex; align-items: center; gap: 0.6rem; min-width: 0; }

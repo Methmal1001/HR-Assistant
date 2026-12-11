@@ -126,6 +126,7 @@ def chart_palette(theme: str | None = None) -> dict:
         "Approved": STATUS_COLORS["good"],
         "Pending": STATUS_COLORS["warning"],
         "Rejected": STATUS_COLORS["critical"],
+        "Not Checked In": "#9aa3af",  # neutral: not a state of concern yet (labelled, never colour-only)
     }
     return pal
 

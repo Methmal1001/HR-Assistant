@@ -75,14 +75,18 @@ The tests cover:
 ## 4. Regenerate the demonstration data
 
 ```powershell
-python scripts/generate_sample_data.py                  # reference date 2026-12-10
+python scripts/generate_sample_data.py                  # reference date = latest working day (today)
 python scripts/generate_sample_data.py --as-of 2027-01-15
 ```
+
+You rarely need to run this yourself: **the app refreshes the demo data automatically each day**
+(`DEMO_DATA_AUTO_REFRESH=true`), so it always runs up to today. It only ever replaces files marked as
+fictional demonstration data. The tests use a fixed copy dated 10 Dec 2026.
 
 The generator is deterministic (fixed seed) and keeps the data consistent:
 
 - 56 employees in 7 departments (53 current, 3 resigned).
-- 51 weekdays of attendance, 1 Oct – 10 Dec 2026.
+- Attendance for every weekday from the 1st of the month two months back up to the reference date.
 - 101 leave requests.
 - Every **approved** leave day is an *On Leave* attendance record, and no other record is.
 - Pending requests are always in the future, and no employee's leave requests overlap.
@@ -122,7 +126,10 @@ How a chat question is answered:
 
 ## 6. Design decisions
 
-- **"Today" = the latest date in the attendance data** (10 Dec 2026). The demo then stays consistent whenever you run it. Every page shows "As of …".
+- **"Today" = the real current date.** The demo data is refreshed each day to end on the latest working day (on weekends that is the previous Friday). Every page shows "As of …" with the current date and time.
+- **Today's attendance follows the clock.** The demo data plans the whole day, and the app hides anything later than now: an employee whose check-in time has not arrived yet is **Not Checked In**, someone still at work has no check-out, and nobody counts as **Absent** before 12:00 noon. Figures refresh every minute while the app is open. Past days never change.
+- **Date/time format:** `11 Dec 2026, 09:45 AM` (12-hour clock times, e.g. check-in `08:42 AM`).
+- **AI chat header stays pinned** at the top while a long conversation scrolls.
 - **Attendance rate** = (Present + Late) ÷ (Scheduled − On approved leave). Approved leave does not count as poor attendance.
 - **Late** = check-in after 08:45 (the shift starts at 08:30). The rules live in `config/constants.py`.
 - **"Present Today"** on the dashboard counts everyone who attended, on time or late. The card shows the split.

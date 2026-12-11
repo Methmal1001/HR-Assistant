@@ -10,7 +10,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from config.constants import ATTENDANCE_STATUS_ORDER, DEPARTMENT_SHORT, LATE_AFTER
+from config.constants import ATTENDANCE_STATUS_ORDER, DEPARTMENT_SHORT, LATE_AFTER, NOT_CHECKED_IN
 from frontend.theme import chart_palette, current_theme
 
 PLOTLY_CONFIG = {"displayModeBar": False, "responsive": True}
@@ -52,6 +52,8 @@ def attendance_stacked(trend: pd.DataFrame, height: int = 330) -> go.Figure:
     pal = chart_palette()
     fig = go.Figure()
     for status in ATTENDANCE_STATUS_ORDER:
+        if status == NOT_CHECKED_IN and not trend[status].any():
+            continue  # only shown while today's attendance is still coming in
         fig.add_bar(
             x=trend["date"], y=trend[status], name=status,
             marker=dict(color=pal["status"][status], line=dict(width=1, color=pal["surface"])),
@@ -89,7 +91,7 @@ def rate_line(trend: pd.DataFrame, height: int = 300, name: str = "Attendance ra
 def status_bars(counts: dict[str, int], height: int = 230) -> go.Figure:
     """Horizontal bars for attendance status counts (ranked list, not a donut)."""
     pal = chart_palette()
-    statuses = [s for s in ATTENDANCE_STATUS_ORDER]
+    statuses = [s for s in ATTENDANCE_STATUS_ORDER if s != NOT_CHECKED_IN or counts.get(s, 0)]
     values = [counts.get(s, 0) for s in statuses]
     total = sum(values) or 1
     fig = go.Figure(go.Bar(

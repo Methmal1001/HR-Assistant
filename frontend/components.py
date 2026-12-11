@@ -10,7 +10,7 @@ from typing import Callable, Iterable
 
 import streamlit as st
 
-from utils.formatters import esc, fmt_date
+from utils.formatters import esc, fmt_date, fmt_date_or_datetime
 from utils.helpers import initials
 
 logger = logging.getLogger(__name__)
@@ -24,11 +24,11 @@ def icon(name: str) -> str:
     return f'<span class="msr">{esc(name)}</span>'
 
 
-def page_header(title: str, subtitle: str, icon_name: str, as_of: dt.date | None = None,
+def page_header(title: str, subtitle: str, icon_name: str, as_of: dt.date | dt.datetime | None = None,
                 extra_chips: Iterable[str] = ()) -> None:
     chips = list(extra_chips)
     if as_of:
-        chips.append(f'<span class="hr-chip">{icon("calendar_today")} As of {esc(fmt_date(as_of))}</span>')
+        chips.append(f'<span class="hr-chip">{icon("calendar_today")} As of {esc(fmt_date_or_datetime(as_of))}</span>')
     chips.append(f'<span class="hr-chip demo">{icon("science")} Demonstration data</span>')
     html(
         f'<div class="hr-header"><div class="hr-header-left">'
@@ -133,6 +133,7 @@ def status_styler(df, columns: Iterable[str] = ("Status",)):
         "Pending": "rgba(251,179,21,0.22)", "Rejected": "rgba(220,60,61,0.18)",
         "Active": "rgba(10,172,35,0.16)", "Probation": "rgba(251,179,21,0.22)",
         "Contract": "rgba(37,125,224,0.16)", "Resigned": "rgba(128,128,128,0.18)",
+        "Not Checked In": "rgba(128,128,128,0.18)",
     }
     cols = [c for c in columns if c in df.columns]
     return df.style.map(lambda v: f"background-color: {colors[v]}" if v in colors else "", subset=cols)

@@ -11,7 +11,7 @@ from frontend import charts
 from frontend.components import KPI, card, card_title, empty_state, html, kpi_cards, page_header, status_styler
 from frontend.state import get_services
 from services.report_service import REPORT_DESCRIPTIONS, ReportError, ReportRequest, ReportType
-from utils.formatters import esc, fmt_month
+from utils.formatters import esc, fmt_datetime, fmt_month
 from utils.helpers import month_bounds
 
 logger = logging.getLogger(__name__)
@@ -94,7 +94,7 @@ def _overview() -> None:
 def render_reports() -> None:
     svc = get_services()
     page_header("Reports & Analytics", "Generate, preview and export HR reports to Excel", "analytics",
-                svc.attendance.reference_date())
+                svc.attendance.as_of())
 
     _overview()
 
@@ -145,7 +145,7 @@ def render_reports() -> None:
             f'<div class="hr-mini-stat"><b>{esc(v)}</b><span>{esc(k)}</span></div>' for k, v in report.summary.items()
         )
         html(f'<div class="hr-mini-stats" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">{items}</div>')
-        st.caption(f"Preview · {report.row_count} row(s) · generated {report.generated_at:%d %b %Y %H:%M} · "
+        st.caption(f"Preview · {report.row_count} row(s) · generated {fmt_datetime(report.generated_at)} · "
                    "demonstration data")
         if report.data.empty:
             empty_state("The report has no rows for these filters.")

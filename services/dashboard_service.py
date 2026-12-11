@@ -43,6 +43,7 @@ class DashboardService:
             "absent": s.absent,
             "late": s.late,
             "on_leave": s.on_leave,
+            "not_checked_in": s.not_checked_in,
             "scheduled": s.scheduled,
             "attendance_rate": s.rate,
             "previous": prev,

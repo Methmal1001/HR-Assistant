@@ -32,6 +32,7 @@ def isolated_env(monkeypatch, data_dir, tmp_path):
     monkeypatch.setenv("DATA_DIR", str(data_dir))
     monkeypatch.setenv("OLLAMA_BASE_URL", "http://127.0.0.1:9")
     monkeypatch.setenv("CHAT_HISTORY_DIR", str(tmp_path / "chats"))
+    monkeypatch.setenv("DEMO_DATA_AUTO_REFRESH", "false")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()

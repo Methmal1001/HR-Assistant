@@ -1,3 +1,4 @@
+import datetime as dt
 import sys
 from pathlib import Path
 
@@ -22,10 +23,11 @@ def data_dir(tmp_path_factory) -> Path:
 
 @pytest.fixture()
 def settings(data_dir, tmp_path) -> Settings:
-    return Settings(data_dir=data_dir, export_dir=tmp_path / "exports", chat_history_dir=tmp_path / "chats",
+    return Settings(data_dir=data_dir, export_dir=tmp_path / "exports", chat_history_dir=tmp_path / "chats", demo_data_auto_refresh=False,
                     ollama_base_url="http://127.0.0.1:9", ollama_timeout=2)
 
 
 @pytest.fixture()
 def container(settings):
-    return build_container(settings)
+    # Fixed clock: the evening of the test data's reference date, so results never depend on today.
+    return build_container(settings, clock=lambda: dt.datetime(2026, 12, 10, 19, 0))

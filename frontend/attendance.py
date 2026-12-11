@@ -121,7 +121,7 @@ def render_attendance() -> None:
     ref = svc.attendance.reference_date()
     dmin, dmax = svc.attendance.date_range()
     page_header("Attendance Management", "Daily attendance, trends and employee attendance history",
-                "event_available", ref)
+                "event_available", svc.attendance.as_of())
 
     if not svc.attendance.has_data:
         empty_state("No attendance data is available.", "event_busy")
@@ -140,7 +140,9 @@ def render_attendance() -> None:
     kpi_cards([
         KPI("Scheduled", str(s.scheduled), fmt_date(day, long=True), "groups", "blue"),
         KPI("Present", str(s.attended), f"{s.present} on time · {s.late} late", "how_to_reg", "green"),
-        KPI("Absent", str(s.absent), "Unplanned absence", "person_off", "red"),
+        KPI("Absent", str(s.absent),
+            f"{s.not_checked_in} not checked in yet" if s.not_checked_in else "Unplanned absence",
+            "person_off", "red"),
         KPI("Late Arrivals", str(s.late), "Checked in after 08:45", "schedule", "amber"),
         KPI("On Leave", str(s.on_leave), "Approved leave", "beach_access", "violet"),
         KPI("Attendance Rate", fmt_pct(s.rate), "Excludes approved leave", "percent", "teal"),

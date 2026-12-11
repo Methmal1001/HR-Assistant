@@ -17,7 +17,7 @@ from config.constants import ATTENDANCE_RATE_DEFINITION
 from services.attendance_service import AttendanceService
 from services.employee_service import EmployeeService
 from services.leave_service import LeaveService
-from utils.formatters import fmt_date, fmt_pct
+from utils.formatters import fmt_date, fmt_datetime, fmt_pct, fmt_time
 from utils.helpers import slugify
 
 
@@ -116,8 +116,8 @@ class ReportService:
             "Department": df["department"],
             "Designation": df["designation"],
             "Status": df["status"],
-            "Check-in": df["check_in"].map(lambda t: t.strftime("%H:%M") if t else ""),
-            "Check-out": df["check_out"].map(lambda t: t.strftime("%H:%M") if t else ""),
+            "Check-in": df["check_in"].map(lambda t: fmt_time(t) if t else ""),
+            "Check-out": df["check_out"].map(lambda t: fmt_time(t) if t else ""),
             "Work Hours": df["work_hours"].astype(float),
             "Minutes Late": df["minutes_late"].astype(int),
         })
@@ -127,6 +127,7 @@ class ReportService:
             summary={
                 "Scheduled employees": str(s.scheduled), "Present (on time)": str(s.present),
                 "Late": str(s.late), "Absent": str(s.absent), "On leave": str(s.on_leave),
+                **({"Not checked in yet": str(s.not_checked_in)} if s.not_checked_in else {}),
                 "Attendance rate": fmt_pct(s.rate),
             },
             notes=notes,
@@ -183,8 +184,8 @@ class ReportService:
             "Date": df["date"].dt.date,
             "Day": df["date"].dt.strftime("%A"),
             "Status": df["status"],
-            "Check-in": df["check_in"].map(lambda t: t.strftime("%H:%M") if t else ""),
-            "Check-out": df["check_out"].map(lambda t: t.strftime("%H:%M") if t else ""),
+            "Check-in": df["check_in"].map(lambda t: fmt_time(t) if t else ""),
+            "Check-out": df["check_out"].map(lambda t: fmt_time(t) if t else ""),
             "Work Hours": df["work_hours"].astype(float),
             "Minutes Late": df["minutes_late"].astype(int),
         })
@@ -244,7 +245,7 @@ class ReportService:
         ws["A2"] = report.subtitle
         ws["A2"].font = Font(size=11, color="4A5568")
         ws.merge_cells(f"A3:{last_col}3")
-        ws["A3"] = (f"Generated {report.generated_at:%d %b %Y %H:%M} · DEMONSTRATION DATA - fictional employees, "
+        ws["A3"] = (f"Generated {fmt_datetime(report.generated_at)} · DEMONSTRATION DATA - fictional employees, "
                     "not real company records")
         ws["A3"].font = Font(size=9, italic=True, color="B7791F")
 

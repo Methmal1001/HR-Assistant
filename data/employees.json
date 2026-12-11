@@ -1,7 +1,7 @@
 {
   "meta": {
-    "generated_at": "2026-12-10T16:33:32",
-    "reference_date": "2026-12-10",
+    "generated_at": "2026-12-11T09:37:25",
+    "reference_date": "2026-12-11",
     "note": "Fictional demonstration data. Not real employee information."
   },
   "records": [
@@ -79,7 +79,7 @@
       "email": "ishara.ismail@democompany.example",
       "phone": "+94 72 951 5407",
       "employment_status": "Probation",
-      "joining_date": "2026-11-02",
+      "joining_date": "2026-11-03",
       "manager_id": "EMP001",
       "work_location": "Head Office - Colombo"
     },
@@ -443,7 +443,7 @@
       "email": "sachin.wijesinghe@democompany.example",
       "phone": "+94 72 702 2047",
       "employment_status": "Probation",
-      "joining_date": "2026-11-17",
+      "joining_date": "2026-11-18",
       "manager_id": "EMP033",
       "work_location": "Head Office - Colombo"
     },
@@ -456,7 +456,7 @@
       "email": "gihan.liyanage@democompany.example",
       "phone": "+94 70 114 7744",
       "employment_status": "Probation",
-      "joining_date": "2026-10-01",
+      "joining_date": "2026-10-02",
       "manager_id": "EMP033",
       "work_location": "Head Office - Colombo"
     },

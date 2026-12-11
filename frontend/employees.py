@@ -67,7 +67,7 @@ def render_employees() -> None:
     svc = get_services()
     head = svc.employees.headcount()
     page_header("Employee Management", "Search the employee directory and view employee details", "badge",
-                svc.attendance.reference_date())
+                svc.attendance.as_of())
 
     kpi_cards([
         KPI("Current Employees", str(head["current"]), f"{head['total_records']} records incl. former", "groups", "blue"),

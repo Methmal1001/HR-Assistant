@@ -1,8 +1,12 @@
 """Generate internally consistent, fictional HR demonstration data.
 
 Usage (from the project root):
-    python scripts/generate_sample_data.py                 # reference date = 2026-12-10
+    python scripts/generate_sample_data.py                 # reference date = latest working day (today)
     python scripts/generate_sample_data.py --as-of 2027-01-15
+
+The app also regenerates this data automatically each day (DEMO_DATA_AUTO_REFRESH=true), so the
+data always runs up to the real current date. Today's records plan the whole day; the app hides
+check-ins and check-outs that are later than the current time.
 
 Consistency rules guaranteed by this generator:
 * Attendance exists only for current (non-resigned) employees, on weekdays,
@@ -24,7 +28,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_AS_OF = date(2026, 12, 10)
+DEFAULT_AS_OF = date(2026, 12, 10)  # fixed date used by the automated tests
 SEED = 2026
 
 FIRST_NAMES = [
@@ -104,6 +108,12 @@ def add_working_days(start: date, count: int) -> date:
             if seen == count:
                 return cur
         cur += timedelta(days=1)
+
+
+def latest_working_day(day: date) -> date:
+    while day.weekday() >= 5:
+        day -= timedelta(days=1)
+    return day
 
 
 def next_weekday(day: date) -> date:
@@ -323,8 +333,8 @@ def generate(out_dir: Path, as_of: date = DEFAULT_AS_OF, seed: int = SEED) -> di
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--as-of", type=date.fromisoformat, default=DEFAULT_AS_OF,
-                        help="Reference ('today') date, YYYY-MM-DD. Default: %(default)s")
+    parser.add_argument("--as-of", type=date.fromisoformat, default=latest_working_day(date.today()),
+                        help="Reference ('today') date, YYYY-MM-DD. Default: latest working day (%(default)s)")
     parser.add_argument("--out", type=Path, default=ROOT / "data", help="Output folder")
     parser.add_argument("--seed", type=int, default=SEED)
     args = parser.parse_args()

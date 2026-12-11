@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import threading
 
 import streamlit as st
@@ -11,11 +12,25 @@ from services.container import ServiceContainer, build_container
 from services.ollama_service import OllamaService, OllamaStatus
 
 
+REFRESH_EVERY = dt.timedelta(minutes=1)
+
+
 def get_services() -> ServiceContainer:
-    """One container per browser session, so demo actions (e.g. leave approval) stay session-local."""
-    if "services" not in st.session_state:
-        st.session_state["services"] = build_container(get_settings())
-    return st.session_state["services"]
+    """One container per browser session, so demo actions (e.g. leave approval) stay session-local.
+
+    Today's attendance follows the clock, so the figures are refreshed at most once a minute while
+    the app is open, and everything is rebuilt (including the daily demo data refresh) on a new day.
+    """
+    svc = st.session_state.get("services")
+    now = dt.datetime.now()
+    if svc is not None and svc.attendance.snapshot.date() != now.date():
+        reload_services()
+        svc = None
+    if svc is None:
+        svc = st.session_state["services"] = build_container(get_settings())
+    elif now - svc.attendance.snapshot >= REFRESH_EVERY:
+        svc.attendance.refresh()
+    return svc
 
 
 def reload_services() -> None:
