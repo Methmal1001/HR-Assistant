@@ -10,7 +10,8 @@ from repositories.json_store import meta_reference_date
 from repositories.leave_repository import JsonLeaveRepository
 
 
-def create_repositories(settings: Settings) -> RepositoryBundle:
+def create_repositories(settings: Settings, user=None) -> RepositoryBundle:
+    """``user`` (services.auth_service.UserSession) is required for DATA_SOURCE=api: data is read with their session."""
     if settings.data_source == "json":
         data_dir = settings.data_dir
         employees = JsonEmployeeRepository(data_dir / "employees.json")
@@ -25,11 +26,10 @@ def create_repositories(settings: Settings) -> RepositoryBundle:
         )
 
     if settings.data_source == "api":
-        # Phase 2: implement ApiEmployeeRepository / ApiAttendanceRepository /
-        # ApiLeaveRepository against the ASP.NET Core HR API and return them here.
-        raise DataLoadError(
-            "DATA_SOURCE=api is reserved for Phase 2 and is not implemented yet. "
-            "Set DATA_SOURCE=json in your .env file."
-        )
+        from repositories.api_repository import create_api_repositories
+
+        if user is None:
+            raise DataLoadError("Sign in to load the HR data.")
+        return create_api_repositories(settings, user.client, user.username)
 
     raise DataLoadError(f"Unknown DATA_SOURCE '{settings.data_source}'.")

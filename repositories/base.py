@@ -57,3 +57,6 @@ class RepositoryBundle:
     leave: LeaveRepository
     source_name: str
     reference_date: dt.date | None = None
+    # Live calendar (HR API): "today" is the real date; holidays are not working days.
+    live_calendar: bool = False
+    holidays: frozenset[dt.date] = frozenset()

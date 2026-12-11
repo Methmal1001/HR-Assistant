@@ -146,6 +146,10 @@ class HRAIService:
         self.reports = reports
         self.app_name = app_name
         self.company_name = company_name
+        # True when Late is decided by this app's own rule (local demo data); False when the HR system decides it.
+        self.late_rule_local = True
+        # Live HR API look-ups (services.api_tools.ApiTools) when signed in to the HR API; None for demo data.
+        self.api_tools = None
 
     # --- Understanding the question ------------------------------------------------
     @staticmethod
@@ -157,6 +161,34 @@ class HRAIService:
         if "Human Resources" not in found and re.search(r"\bHR\b\s+(department|dept|team|staff|employees)", question):
             found.append("Human Resources")
         return found
+
+    def resolve_departments(self, question: str) -> list[str]:
+        """Departments named in the question, spelled exactly as in the current HR data.
+
+        The built-in patterns use the demo names; a data source (e.g. the HR API) may spell them differently
+        ("Sales and Marketing") or have more departments ("Procurement"), which are matched by name.
+        """
+        actual = self.employees.departments()
+        norm = {self._dept_key(d): d for d in actual}
+        found: list[str] = []
+        for d in self.detect_departments(question):
+            name = norm.get(self._dept_key(d))
+            if name and name not in found:
+                found.append(name)
+        q = self._dept_key(question)
+        for d in actual:
+            key = self._dept_key(d)
+            # A one-word name ("Management") may be an ordinary word, so it needs department context.
+            pattern = (rf"\b{re.escape(key)}\b" if " " in key else
+                       rf"\b(in|from|of) (the )?{re.escape(key)}\b|\b{re.escape(key)} "
+                       r"(department|dept|team|division|staff|employees|people)\b")
+            if d not in found and re.search(pattern, q):
+                found.append(d)
+        return found
+
+    @staticmethod
+    def _dept_key(text: str) -> str:
+        return re.sub(r"\s+", " ", text.lower().replace("&", " and ")).strip()
 
     @staticmethod
     def detect_intents(question: str) -> list[str]:
@@ -178,10 +210,21 @@ class HRAIService:
         s = self.attendance.daily_summary(ref)
         start, end = self.attendance.date_range()
         lv = self.leave.summary()
+        live = self.attendance.live_calendar
+        if live:
+            today_line = (f"Current date and time: {fmt_datetime(self.attendance.snapshot)}. \"Today\" is "
+                          f"{fmt_date(ref, long=True)} (the real current date).")
+            if ref.weekday() < 5 and self.attendance.records_today == 0 and self.attendance.last_record_date:
+                today_line += (" The HR system has not received any attendance punches for today yet, so everyone "
+                               "expected at work is 'Not Checked In'. The latest day with attendance records is "
+                               f"{fmt_date(self.attendance.last_record_date, long=True)}.")
+        else:
+            today_line = (f"Current date and time: {fmt_datetime(self.attendance.snapshot)}. Reference date (\"today\"): "
+                          f"{fmt_date(ref, long=True)} - the latest working day in the HR data."
+                          + (" Today's attendance is live: it shows check-ins up to the current time."
+                             if ref == self.attendance.snapshot.date() else ""))
         return "\n".join([
-            f"Current date and time: {fmt_datetime(self.attendance.snapshot)}. Reference date (\"today\"): "
-            f"{fmt_date(ref, long=True)} - the latest working day in the HR data."
-            + (" Today's attendance is live: it shows check-ins up to the current time." if ref == self.attendance.snapshot.date() else ""),
+            today_line,
             f"Attendance data covers {fmt_date(start)} to {fmt_date(end)} (weekdays only).",
             f"Workforce: {head['current']} current employees ({status_txt}). "
             f"{head['resigned']} former employee(s) with status Resigned are NOT counted as current.",
@@ -191,9 +234,23 @@ class HRAIService:
             f"{self._not_in_text(s)}attendance rate {fmt_pct(s.rate)}.",
             f"Leave requests (all time): {lv['total']} total - {lv['pending']} pending, {lv['approved']} approved, "
             f"{lv['rejected']} rejected. Employees on approved leave today: {lv['on_leave_today']}.",
-            f"Rules: shift starts {fmt_time(SHIFT_START)}; check-in after {fmt_time(LATE_AFTER)} = Late. "
-            f"{ATTENDANCE_RATE_DEFINITION}",
+            (f"Rules: shift starts {fmt_time(SHIFT_START)}; check-in after {fmt_time(LATE_AFTER)} = Late. "
+             if self.late_rule_local else
+             "Rules: Present / Late / Absent / On Leave statuses come from the HR system (each employee's shift "
+             "start plus grace time). ")
+            + ATTENDANCE_RATE_DEFINITION,
         ])
+
+    @staticmethod
+    def _leaders(df, column: str, label: str) -> str:
+        """A sentence naming everyone who shares the top value, so the model reports ties correctly."""
+        top = df[column].max()
+        names = df.loc[df[column] == top, "employee_name"].tolist()
+        if len(names) < 2:
+            return f"\nHighest: {names[0]} with {top} {label}." if names else ""
+        # The list holds at most 5 rows, so a tie may continue beyond it.
+        more = " (possibly more beyond this list)" if len(names) == len(df) else ""
+        return f"\nHighest: TIE - {', '.join(names)}{more} each have {top} {label}. Name all of them."
 
     def _not_in_text(self, s) -> str:
         if not s.not_checked_in:
@@ -309,14 +366,14 @@ class HRAIService:
         if not late.empty:
             lt = late.rename(columns={"employee_name": "Employee", "department": "Department", "late_days": "Late days",
                                       "avg_minutes_late": "Avg minutes late"}).drop(columns=["employee_id"], errors="ignore")
-            lines.append("Most frequent late arrivals:\n" + table_text(lt))
+            lines.append("Most frequent late arrivals:\n" + table_text(lt) + self._leaders(late, "late_days", "late days"))
         absent = self.attendance.top_absent(start, end)
         if dept:
             absent = absent[absent["department"] == dept]
         if not absent.empty:
             at = absent.rename(columns={"employee_name": "Employee", "department": "Department",
                                         "absent_days": "Absent days"}).drop(columns=["employee_id"])
-            lines.append("Most absences:\n" + table_text(at))
+            lines.append("Most absences:\n" + table_text(at) + self._leaders(absent, "absent_days", "absent days"))
         overview = self.attendance.monthly_overview(dept)
         if not overview.empty:
             ov = overview.assign(Month=overview["month"].dt.strftime("%B %Y"))[
@@ -415,7 +472,7 @@ class HRAIService:
         ref = self.attendance.reference_date()
         q = question.lower()
         intents = self.detect_intents(question)
-        depts = self.detect_departments(question)
+        depts = self.resolve_departments(question)
         emp_matches = self.employees.find_in_text(question)
         day = parse_date(question, ref)
         month = parse_month(question, ref) if not day else None
@@ -467,7 +524,19 @@ class HRAIService:
         if "headcount" in intents and not depts:
             sections.append(self._headcount(tables))
 
+        if self.api_tools is not None:
+            for result in self.api_tools.run(question, dept, [e.employee_id for e in emp_matches], month):
+                sections.append(result.facts)
+                if result.table is not None and not result.table.empty:
+                    tables.append(DataTable(result.title, result.table))
+                intents.append(f"api:{result.title}")
+
         sections.append(
+            "CAPABILITIES: This assistant reads HR data (live from the HR system when signed in) and can generate "
+            "Excel reports. It can add a manual attendance record after the user confirms it (ask e.g. 'Add "
+            "attendance for EMP0012 today, in 08:30 out 17:30'). The HR system has no function to approve or reject "
+            "leave, edit or delete records, or send emails/notifications, so the assistant cannot do those."
+            if self.api_tools is not None else
             "CAPABILITIES: This assistant reads HR data and can generate Excel reports. It cannot approve or reject "
             "leave, edit employee records, or send emails/notifications."
         )

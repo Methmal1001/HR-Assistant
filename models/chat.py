@@ -26,6 +26,18 @@ class ChatReport(DomainModel):
     content_b64: str
 
 
+class ChatAction(DomainModel):
+    """A change the assistant prepared in the HR system (e.g. a manual attendance entry) and its outcome."""
+    id: str
+    kind: Literal["add_attendance"] = "add_attendance"
+    # pending -> saved | cancelled | failed | expired;  invalid = refused by the HR system's checks
+    status: Literal["pending", "saved", "cancelled", "failed", "expired", "invalid"] = "pending"
+    details: list[list[str]] = Field(default_factory=list)  # [label, value] rows shown to the user
+    payload: dict[str, Any] = Field(default_factory=dict)  # the request sent to the HR API
+    result: str | None = None
+    created_at: dt.datetime = Field(default_factory=dt.datetime.now)
+
+
 class ChatMessage(DomainModel):
     role: Literal["user", "assistant"]
     content: str = ""
@@ -34,6 +46,7 @@ class ChatMessage(DomainModel):
     warning: str | None = None
     tables: list[ChatTable] = Field(default_factory=list)
     report: ChatReport | None = None
+    action: ChatAction | None = None
 
 
 class Conversation(DomainModel):

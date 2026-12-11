@@ -159,6 +159,28 @@ class OllamaService:
             )
         raise OllamaError(f"Ollama returned an error ({resp.status_code}): {detail or 'unknown error'}")
 
+    def chat_json(self, messages: list[dict], schema: dict, max_tokens: int = 200) -> dict:
+        """Structured output: the model must answer with JSON matching ``schema`` (Ollama 'format')."""
+        payload = self._payload(messages, stream=False)
+        payload["format"] = schema
+        payload["options"] = {**payload["options"], "temperature": 0, "num_predict": max_tokens}
+        try:
+            with self._client() as client:
+                resp = client.post("/api/chat", json=payload)
+                self._raise_for_response(resp)
+                data = resp.json()
+        except httpx.TimeoutException as exc:
+            raise OllamaTimeoutError("The AI model took too long to read the request.") from exc
+        except httpx.HTTPError as exc:
+            raise OllamaConnectionError(self._unreachable_message()) from exc
+        except ValueError as exc:
+            raise OllamaError("Ollama returned an unexpected (non-JSON) response.") from exc
+        try:
+            result = json.loads((data.get("message") or {}).get("content", "") or "{}")
+        except json.JSONDecodeError as exc:
+            raise OllamaError("The AI model did not return valid JSON.") from exc
+        return result if isinstance(result, dict) else {}
+
     def chat(self, messages: list[dict]) -> str:
         """Send a chat request and return the complete response text."""
         try:

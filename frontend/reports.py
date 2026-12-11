@@ -10,13 +10,16 @@ import streamlit as st
 from frontend import charts
 from frontend.components import KPI, card, card_title, empty_state, html, kpi_cards, page_header, status_styler
 from frontend.state import get_services
-from services.report_service import REPORT_DESCRIPTIONS, ReportError, ReportRequest, ReportType
+from config.constants import ATTENDANCE_STATUS_ORDER
+from services.report_service import REPORT_DESCRIPTIONS, GeneratedReport, ReportError, ReportRequest, ReportType
 from utils.formatters import esc, fmt_datetime, fmt_month
 from utils.helpers import month_bounds
 
 logger = logging.getLogger(__name__)
 ALL = "All departments"
 PREVIEW_KEY = "report_preview"
+CUSTOM_KEYS = ("rp_cols", "rp_status", "rp_search")
+STATUS_ORDER = [*ATTENDANCE_STATUS_ORDER, "Pending", "Approved", "Rejected"]
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 
 
@@ -109,8 +112,8 @@ def render_reports() -> None:
             try:
                 with st.spinner("Generating report..."):
                     report = svc.reports.generate(request)
-                    content = svc.reports.to_excel(report)
-                st.session_state[PREVIEW_KEY] = (report, content)
+                st.session_state[PREVIEW_KEY] = report
+                _reset_customization()
                 st.toast("Report generated.", icon=":material/check_circle:")
             except ReportError as exc:
                 st.session_state.pop(PREVIEW_KEY, None)
@@ -121,35 +124,88 @@ def render_reports() -> None:
                 st.error("The report could not be generated because of an unexpected error. It has been logged.",
                          icon=":material/error:")
 
-    preview = st.session_state.get(PREVIEW_KEY)
-    if not preview:
+    report = st.session_state.get(PREVIEW_KEY)
+    if isinstance(report, tuple):  # preview stored by an older version of this page
+        report = report[0]
+    if report is None:
         return
-    report, content = preview
     with card("rp_preview"):
-        c1, c2, c3 = st.columns([3, 1.2, 1.2])
-        with c1:
-            card_title(report.title, report.subtitle)
-        with c2:
-            st.download_button("Download Excel", data=content, file_name=report.filename, mime=XLSX_MIME,
-                               type="primary", icon=":material/download:", width="stretch")
-        with c3:
-            if st.button("Save to exports/", icon=":material/save:", width="stretch"):
-                try:
-                    path = svc.reports.save(report, svc.settings.export_dir)
-                    st.toast(f"Saved {path.name} to the exports folder.", icon=":material/check_circle:")
-                except OSError as exc:
-                    st.error(f"Could not save the file: {exc}", icon=":material/error:")
+        header = st.container()
         for note in report.notes:
             st.warning(note, icon=":material/info:")
         items = "".join(
             f'<div class="hr-mini-stat"><b>{esc(v)}</b><span>{esc(k)}</span></div>' for k, v in report.summary.items()
         )
         html(f'<div class="hr-mini-stats" style="grid-template-columns:repeat(auto-fit,minmax(130px,1fr))">{items}</div>')
-        st.caption(f"Preview · {report.row_count} row(s) · generated {fmt_datetime(report.generated_at)} · "
-                   "demonstration data")
-        if report.data.empty:
-            empty_state("The report has no rows for these filters.")
+
+        view, error = _customize(report)
+        with header:
+            _preview_actions(report, view)
+        if error:
+            st.info(error, icon=":material/view_column:")
+            return
+        shown = (f"{view.row_count} of {report.row_count} row(s)" if view.row_count != report.row_count
+                 else f"{report.row_count} row(s)")
+        cols = len(view.data.columns)
+        if cols != len(report.data.columns):
+            shown += f" · {cols} of {len(report.data.columns)} columns"
+        st.caption(f"Preview · {shown} · generated {fmt_datetime(report.generated_at)} · demonstration data · "
+                   "the Excel file contains exactly this table")
+        if view.data.empty:
+            empty_state("No rows match. Change the filters above." if report.row_count
+                        else "The report has no rows for these filters.")
         else:
-            config = {c: st.column_config.NumberColumn(format="%.1f%%") for c in report.percent_columns}
-            st.dataframe(status_styler(report.data), hide_index=True, width="stretch", height=420,
+            config = {c: st.column_config.NumberColumn(format="%.1f%%") for c in view.percent_columns}
+            st.dataframe(status_styler(view.data), hide_index=True, width="stretch",
+                         height=min(420, 38 + 35 * view.row_count),
                          column_config=config)
+
+
+def _reset_customization() -> None:
+    for key in CUSTOM_KEYS:
+        st.session_state.pop(key, None)
+
+
+def _customize(report: GeneratedReport) -> tuple[GeneratedReport | None, str | None]:
+    """Column / row controls for the preview. Returns the customised report (used for the table and Excel)."""
+    svc = get_services()
+    all_cols = [str(c) for c in report.data.columns]
+    statuses = None
+    with st.container(key="rp_customize"):
+        st.markdown('<div class="hr-custom-label">Customise table</div>', unsafe_allow_html=True)
+        columns = st.pills("Columns (click to hide or show)", all_cols, selection_mode="multi", default=all_cols,
+                           key="rp_cols")
+        c1, c2, c3 = st.columns([2.4, 2, 0.8], vertical_alignment="bottom")
+        if "Status" in report.data.columns and report.row_count:
+            options = [s for s in STATUS_ORDER if s in set(report.data["Status"])]
+            options += sorted(set(report.data["Status"]) - set(options))
+            with c1:
+                statuses = st.pills("Rows by status", options, selection_mode="multi", default=options,
+                                    key="rp_status")
+        search = c2.text_input("Search rows", key="rp_search", placeholder="Name, ID, department...",
+                               icon=":material/search:")
+        c3.button("Reset", key="rp_reset", icon=":material/restart_alt:", on_click=_reset_customization,
+                  width="stretch", help="Show all columns and rows again")
+    try:
+        return svc.reports.customize(report, columns=columns, statuses=statuses, search=search or ""), None
+    except ReportError as exc:
+        return None, str(exc)
+
+
+def _preview_actions(report: GeneratedReport, view: GeneratedReport | None) -> None:
+    svc = get_services()
+    c1, c2, c3 = st.columns([3, 1.2, 1.2])
+    with c1:
+        card_title(report.title, report.subtitle)
+    ready = view is not None and not view.data.empty
+    content = svc.reports.to_excel(view) if ready else b""
+    with c2:
+        st.download_button("Download Excel", data=content, file_name=report.filename, mime=XLSX_MIME,
+                           type="primary", icon=":material/download:", width="stretch", disabled=not ready)
+    with c3:
+        if st.button("Save to exports/", icon=":material/save:", width="stretch", disabled=not ready):
+            try:
+                path = svc.reports.save(view, svc.settings.export_dir)
+                st.toast(f"Saved {path.name} to the exports folder.", icon=":material/check_circle:")
+            except OSError as exc:
+                st.error(f"Could not save the file: {exc}", icon=":material/error:")

@@ -55,6 +55,9 @@ class EmployeeService:
     def current(self) -> pd.DataFrame:
         return self.dataframe(include_resigned=False)
 
+    def all(self) -> list[Employee]:
+        return list(self._employees)
+
     def get(self, employee_id: str) -> Employee | None:
         return next((e for e in self._employees if e.employee_id == employee_id), None)
 

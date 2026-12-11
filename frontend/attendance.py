@@ -148,11 +148,20 @@ def render_attendance() -> None:
         KPI("Attendance Rate", fmt_pct(s.rate), "Excludes approved leave", "percent", "teal"),
     ])
 
-    t1, t2, t3 = st.tabs([":material/today: Daily Attendance", ":material/trending_up: Trends",
-                          ":material/person_search: Employee History"])
-    with t1:
+    labels = [":material/today: Daily Attendance", ":material/trending_up: Trends",
+              ":material/person_search: Employee History"]
+    can_add = getattr(svc, "actions", None) is not None  # HR API mode: manual entries are saved there
+    if can_add:
+        labels.append(":material/more_time: Add Manual Entry")
+    tabs = st.tabs(labels)
+    with tabs[0]:
         _daily_tab(day, dept)
-    with t2:
+    with tabs[1]:
         _trend_tab(dept)
-    with t3:
+    with tabs[2]:
         _history_tab(dept)
+    if can_add:
+        from frontend.attendance_entry import render_entry_tab
+
+        with tabs[3]:
+            render_entry_tab()

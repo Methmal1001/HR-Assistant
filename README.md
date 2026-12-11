@@ -10,7 +10,7 @@ It uses fictional demonstration data only. There are no cloud services, paid API
 | **Employee Management** | Search and filter the directory (department, status), with a detail panel showing contact details, tenure, attendance this month and recent leave |
 | **Attendance Management** | Daily register with date and department filters, trend charts and per-employee history (check-in timeline) |
 | **Leave Management** | Request list with filters, current and upcoming leave, analytics. Approve and reject are **demo actions** that only change the current session |
-| **Reports & Analytics** | Daily, Monthly, Department-wise, Employee and Leave Summary reports, each with filters, a preview and a formatted Excel download |
+| **Reports & Analytics** | Daily, Monthly, Department-wise, Employee and Leave Summary reports, each with filters, a preview and a formatted Excel download. **Customise table** under the preview: click column names to hide/show them, filter rows by status or search text, **Reset** to undo. The Excel download and "Save to exports/" contain exactly the columns and rows shown in the preview |
 | **Settings** | Ollama status, model check, connection and model tests, data source info, theme, chat history (count, delete all), app info |
 
 ---
@@ -140,16 +140,124 @@ How a chat question is answered:
 - **No tracebacks in the UI.** Every page runs inside an error boundary, and `showErrorDetails = "none"`. Errors are logged to the terminal.
 - **Performance:** the model is warmed up in the background when the app starts. On a CPU-only PC (as on the development machine), expect roughly 30–120 s per answer. Answers stream as they are generated.
 
-## 7. Phase 2: connecting the ASP.NET Core HR API
+## 7. HR API data source (test mode)
 
-The UI and services depend only on the repository interfaces in `repositories/base.py`. To switch to the real API:
+Instead of the built-in demo data, the app can read live data from the ASP.NET Core **HRManagement.API**
+(currently the test backend in `E:\2026\AI-HR-Management\backend`). Every page, report and the AI assistant then
+work on the API's data. The connector reads every HR-staff endpoint of the API, and it makes **one kind of
+change**: adding a manual attendance record, which is the only write operation the API offers. Every addition
+is checked by the API and confirmed by the user first (see *Changing data* below).
 
-1. Add `repositories/api_*.py` classes that implement `EmployeeRepository`, `AttendanceRepository` and `LeaveRepository` (use `httpx`).
-   The Pydantic models already accept camelCase JSON, such as `employeeId` and `joiningDate`.
-2. Return them from the `data_source == "api"` branch in `repositories/factory.py`.
-3. Set `DATA_SOURCE=api` and `HR_API_BASE_URL=...` in `.env`. Keep credentials in `.env`, never in code.
+**Setup:** start the API (`cd ...\backend\HRManagement.API; dotnet run --launch-profile https`), then in `.env`:
 
-No changes are needed in `frontend/` or the services.
+```ini
+DATA_SOURCE=api
+HR_API_BASE_URL=https://localhost:7180      # https: the sign-in cookie is Secure
+HR_API_VERIFY_TLS=false                     # ONLY for the local dev certificate; true for a real server
+HR_API_CACHE_SECONDS=300                    # data is downloaded again after this (or with Settings > Reload data)
+```
+
+Restart the app. Set `DATA_SOURCE=json` to go back to the demo data (no login). The tests always use the demo data.
+
+### Login (existing HR system users)
+
+With `DATA_SOURCE=api` the app opens on a **login page**. Users sign in with their existing HR system account
+(the same username and password as the HR portal):
+
+- The credentials are checked by the API (`POST /api/auth/login`): hashed passwords, disabled accounts refused,
+  **lockout for 30 minutes after 5 wrong passwords**, and `LOGIN_SUCCESS` / `LOGIN_FAILED` / `LOGOUT` entries in
+  the API's audit log.
+- Only **HR staff** may use the assistant - the roles the API requires for company-wide HR data: System
+  Administrator, HR Manager, HR Officer, HR Portal Operating Officer. An Employee-only account is told it has no
+  access (and its API session is closed again).
+- The password is never stored by this app. Each browser session keeps only the API's session cookie, and **all
+  data is read with the signed-in user's own session**, so the API's permissions apply.
+- The sidebar shows the user's name and role with **Sign out** (`POST /api/auth/logout`). When the API session
+  expires (8 h, sliding) the user is returned to the login page.
+- Each user has their own AI chat history (`chat_history/users/<username>/`).
+- Opening a page link (e.g. `/settings`) while signed out shows the login page and then that page.
+- Reloading the browser tab starts a new session, so the user signs in again.
+
+Test accounts in the sample backend (password `Sample@HR2026`, from the backend's development settings):
+
+| Username | Name | Role | Can sign in |
+|---|---|---|---|
+| `sysadmin` | - | System Administrator | yes |
+| `emp0002` | Sanduni Karunaratne | HR Manager | yes |
+| `emp0003`, `emp0004`, `emp0006`, `emp0007` | | HR Officer | yes |
+| `emp0005` | Ruwan Weerasinghe | HR Portal Operating Officer | yes |
+| `emp0014`, `emp0017`, `emp0020` | | System Administrator | yes |
+| other `emp00xx` | | Employee | no - "does not have access" |
+| `hr.temp` | | disabled account | no - "Invalid username or password" |
+
+### Connected endpoints
+
+| Used for | Endpoints |
+|---|---|
+| Sign-in | `POST /api/auth/login`, `POST /api/auth/logout`, `GET /api/auth/me` |
+| Dashboards, pages, reports (downloaded and cached) | `/api/employees` (+ `/{id}`), `/api/shifts`, `/api/attendance/summary`, `/api/attendance`, `/api/leave/applications`, `/api/holidays` |
+| AI answers and the **HR System** page (read when needed) | `/api/departments`, `/api/designations`, `/api/employee-documents`, `/api/leave/balances`, `/api/leave/summary`, `/api/payroll` (+ `/summary`), `/api/policies` (+ `/{id}`), `/api/performance-reviews`, `/api/training`, `/api/disciplinary`, `/api/reports/late-arrivals`, `/leave-usage`, `/headcount`, `/attendance-monthly` |
+| System Administrators only | `/api/users`, `/api/roles`, `/api/audit-logs`, `/api/settings` |
+| Changing data | `POST /api/attendance/preview` (check, nothing saved), `POST /api/attendance` (save) |
+
+Code: `repositories/api_repository.py` (download and mapping), `services/hr_api_service.py` (all other endpoints),
+`services/api_tools.py` (which look-ups the AI runs for a question), `services/attendance_action.py`.
+
+The backend's own `/api/ai/*` endpoints are not used; the local Ollama model answers instead.
+
+**AI look-ups:** questions about payroll, leave balances, policies, holidays, shifts, performance, training,
+disciplinary cases, documents, headcount and (for administrators) users, roles and the audit log make the assistant
+read that data live from the API with the user's session. The API's permissions apply. If a role cannot see
+something, the assistant says so. Only **approved** policies are quoted; drafts are named but not quoted.
+
+The **HR System** page (sidebar > System) lists the same data as tables with a CSV download. The Administration
+area appears only for System Administrators.
+
+### Changing data: manual attendance
+
+In the AI chat, for example: *"Add attendance for EMP0012 today, in 08:30 out 17:30, remarks: card reader
+down"*. Names work too (*"Nimal Perera yesterday from 8.15 to 5.40"*). The same can be done on **Attendance
+Management > Add Manual Entry**.
+
+1. The assistant reads employee, date, times and remarks from the message. If something is missing it asks for it;
+   reply with the details, or **cancel**. Times are only taken from the user's words, never guessed by the model.
+2. The HR API checks the entry (`/api/attendance/preview`): no future date, not older than 90 days, an in- or
+   out-time, out after in, and no existing record for that employee and day. It also works out the status
+   (Present, Late, Half Day, Missing Out-Time, Weekend Work ...).
+3. The user sees exactly what will be stored and clicks **Confirm and save** (or **Cancel**). The confirmation is
+   valid for 15 minutes and can be used only once.
+4. `POST /api/attendance` saves it. The API checks again and writes an `ATTENDANCE_MANUAL_ENTRY` audit entry under
+   the user's account. The data is then downloaded again, so dashboards and answers include the new record.
+
+**What the API cannot do (yet):** it has **no endpoint to edit or delete** an attendance record, and none to
+create or change employees, approve or reject leave, or change payroll, policies or other records. The assistant
+says so when asked, and approve / reject on the Leave page is replaced by a note in API mode. When the real HR API
+offers such endpoints, each becomes a new action like `services/attendance_action.py` with the same
+preview, confirm and save steps.
+
+**How the API data is mapped:**
+
+| API | App |
+|---|---|
+| `EMP0001` codes, first/last name, phone, joining date, reporting manager | Employee (Resigned/Terminated -> Resigned, Contract type -> Contract) |
+| Attendance `PRESENT` `LATE` `ABSENT` `LEAVE` | Present, Late, Absent, On Leave |
+| `HALF_DAY`, `WEEKEND`, `MISSING_IN`, `MISSING_OUT` | Present (the API's own status name is kept as detail) |
+| `HOLIDAY` | skipped (not a working day) |
+| Two punches for one employee on one day | merged: earliest check-in, latest check-out |
+| Minutes late | from the employee's shift start + grace (`/api/shifts`) |
+| Leave applications (`Medical`, `Maternity`, `Paternity` ... ) | leave requests `LV0032` ...; Cancelled requests are left out |
+
+**"Today" is the real current date** of this computer (with the live time in the header). Employees expected at
+work today who have no record yet - weekdays that are not holidays, not on approved leave - are shown as
+**Not Checked In** and counted as absent until a punch or a manual entry arrives.
+
+**Rate limit:** the API allows 200 requests a minute per client. The first download takes about 90 requests (one per
+employee for the details); later downloads reuse employee details and older attendance and take about 10 (full
+download again every hour). On HTTP 429 the app waits as the API asks and retries.
+
+**For the real HR API later:** if its endpoints or fields differ, only `repositories/api_repository.py` (the
+`map_*` functions and `fetch_snapshot`), `services/hr_api_service.py` (other endpoints and the write) and, for
+sign-in, `services/auth_service.py` need changing.
 
 ## 8. Troubleshooting
 

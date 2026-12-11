@@ -51,10 +51,19 @@ class AttendanceSummary:
 
 class AttendanceService:
     def __init__(self, repository: AttendanceRepository, employees: EmployeeService,
-                 clock: Callable[[], dt.datetime] = dt.datetime.now):
+                 clock: Callable[[], dt.datetime] = dt.datetime.now,
+                 expected_today: Callable[[dt.date], dict[str, str]] | None = None):
+        """``expected_today`` switches on the *live calendar* (HR API source): "today" is always the real current
+        date, and it returns {employee_id: status} for everyone expected at work on a day ("Not Checked In",
+        or "On Leave" for approved leave). Employees without a record today are added with that status, so
+        today's attendance is complete even before the HR system has received any punches.
+        """
         self._repo = repository
         self._employees = employees
         self._clock = clock
+        self._expected_today = expected_today
+        self.last_record_date: dt.date | None = None  # latest date with a real record from the source
+        self.records_today = 0  # real records for today (live calendar)
         self._df = pd.DataFrame(columns=ATTENDANCE_COLUMNS)
         self.snapshot: dt.datetime = clock()
         self.refresh()
@@ -74,12 +83,23 @@ class AttendanceService:
                 "check_out": r.check_out,
                 "work_hours": r.work_hours,
                 "minutes_late": (
+                    0 if r.status.value != "Late" or not r.check_in else
+                    r.minutes_late if r.minutes_late is not None else
                     max(time_to_minutes(r.check_in) - shift_start, 0)
-                    if r.status.value == "Late" and r.check_in else 0
                 ),
             }
             for r in records
         ]
+        today = self.snapshot.date()
+        self.last_record_date = max((r.date for r in records), default=None)
+        self.records_today = sum(1 for r in records if r.date == today)
+        if self._expected_today is not None:
+            have = {r.employee_id for r in records if r.date == today}
+            for emp_id, status in self._expected_today(today).items():
+                if emp_id not in have:
+                    rows.append({"record_id": f"NOREC-{emp_id}", "employee_id": emp_id, "date": pd.Timestamp(today),
+                                 "status": status, "check_in": None, "check_out": None, "work_hours": None,
+                                 "minutes_late": 0})
         df = pd.DataFrame(rows)
         if df.empty:
             self._df = pd.DataFrame(columns=ATTENDANCE_COLUMNS)
@@ -114,6 +134,10 @@ class AttendanceService:
         df.loc[still_working, ["check_out", "work_hours"]] = None
         return df
 
+    @property
+    def live_calendar(self) -> bool:
+        return self._expected_today is not None
+
     def as_of(self) -> dt.date | dt.datetime:
         """When the figures are valid: the current time when the data reaches today, else the last data date."""
         ref = self.reference_date()
@@ -125,10 +149,17 @@ class AttendanceService:
         return not self._df.empty
 
     def reference_date(self) -> dt.date:
-        """'Today' for the demo = the latest date that has attendance records."""
+        """'Today' = the latest date with a full attendance sheet.
+
+        A day counts when it has at least half as many records as the busiest day, so a day holding only a
+        few manual entries (e.g. a source system before its daily sync) is not taken as "today".
+        """
+        if self._expected_today is not None:
+            return self.snapshot.date()  # live calendar: today is today
         if self._df.empty:
             return dt.date.today()
-        return self._df["date"].max().date()
+        counts = self._df.groupby("date").size()
+        return counts[counts >= counts.max() / 2].index.max().date()
 
     def date_range(self) -> tuple[dt.date, dt.date]:
         if self._df.empty:

@@ -10,6 +10,7 @@ from typing import Callable, Iterable
 
 import streamlit as st
 
+from config.settings import get_settings
 from utils.formatters import esc, fmt_date, fmt_date_or_datetime
 from utils.helpers import initials
 
@@ -29,7 +30,8 @@ def page_header(title: str, subtitle: str, icon_name: str, as_of: dt.date | dt.d
     chips = list(extra_chips)
     if as_of:
         chips.append(f'<span class="hr-chip">{icon("calendar_today")} As of {esc(fmt_date_or_datetime(as_of))}</span>')
-    chips.append(f'<span class="hr-chip demo">{icon("science")} Demonstration data</span>')
+    label = "HR API test data" if get_settings().data_source == "api" else "Demonstration data"
+    chips.append(f'<span class="hr-chip demo">{icon("science")} {label}</span>')
     html(
         f'<div class="hr-header"><div class="hr-header-left">'
         f'<div class="hr-header-icon">{icon(icon_name)}</div>'
@@ -149,6 +151,11 @@ def guarded(render: Callable[[], None]) -> Callable[[], None]:
         except Exception as exc:  # noqa: BLE001
             if exc.__class__.__name__ in ("RerunException", "StopException", "RerunData"):
                 raise
+            if exc.__class__.__name__ == "SessionExpiredError":  # back to the login page
+                from frontend.state import end_session
+
+                end_session(str(exc))
+                st.rerun()
             logger.exception("Unhandled error while rendering %s", render.__name__)
             st.error(
                 "Something went wrong while displaying this page. The error has been logged. "

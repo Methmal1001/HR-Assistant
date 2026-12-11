@@ -16,6 +16,11 @@ class LeaveType(str, Enum):
     CASUAL = "Casual Leave"
     STUDY = "Study Leave"
     NO_PAY = "No-Pay Leave"
+    # Further types used by the HR API
+    MEDICAL = "Medical Leave"
+    MATERNITY = "Maternity Leave"
+    PATERNITY = "Paternity Leave"
+    OTHER = "Other Leave"
 
 
 class LeaveStatus(str, Enum):

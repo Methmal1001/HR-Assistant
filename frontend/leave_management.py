@@ -44,6 +44,11 @@ def _review_panel(leave_id: str) -> None:
         st.caption("Only pending requests can be reviewed.")
         return
     st.divider()
+    if getattr(svc, "api", None) is not None:
+        html('<div class="hr-card-sub"><b>Review in the HR system</b> - the connected HR API does not offer '
+             'approve or reject yet, so pending requests are decided in the HR portal. This page shows the '
+             'decision after the next data refresh.</div>')
+        return
     html('<div class="hr-card-sub"><b>Demo review</b> - simulated only; nothing is sent to any HR system '
          'and the change is lost when the session ends.</div>')
     note = st.text_input("Reviewer note (optional)", key=f"lv_note_{leave_id}", max_chars=200)
@@ -145,8 +150,9 @@ def render_leave() -> None:
     s = svc.leave.summary()
     page_header("Leave Management", "Leave requests, approvals and leave analytics", "beach_access",
                 svc.attendance.as_of())
-    demo_notice("Approve / reject actions on this page are demonstration features. They only change this "
-                "browser session's copy of the sample data and are not real company operations.")
+    if getattr(svc, "api", None) is None:
+        demo_notice("Approve / reject actions on this page are demonstration features. They only change this "
+                    "browser session's copy of the sample data and are not real company operations.")
     kpi_cards([
         KPI("Total Requests", str(s["total"]), f"{s['approved_days']:g} approved leave days", "assignment", "blue"),
         KPI("Pending", str(s["pending"]), "Awaiting review", "pending_actions", "amber"),

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import io
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 from pathlib import Path
 
@@ -224,6 +224,48 @@ class ReportService:
             request=r, title=ReportType.LEAVE.value, subtitle=self._scope(r), data=data, summary=summary,
             notes=[] if len(df) else ["No leave requests overlap the selected period."],
         )
+
+    # --- Customised view -----------------------------------------------------------
+    def customize(self, report: GeneratedReport, columns: list[str] | None = None,
+                  statuses: list[str] | None = None, search: str = "") -> GeneratedReport:
+        """Return the report limited to the chosen columns and rows (what the preview table shows).
+
+        ``columns`` keeps the report's own column order; unknown names are ignored. ``statuses`` keeps only
+        rows whose Status is in the list (when the report has a Status column). ``search`` keeps rows where
+        any text cell contains it (case-insensitive). The Excel export uses exactly this data.
+        """
+        data = report.data
+        total_rows, total_cols = len(data), len(data.columns)
+        if columns is not None:
+            wanted = set(columns)
+            keep = [c for c in data.columns if c in wanted]
+            if not keep:
+                raise ReportError("Select at least one column to include in the report.")
+            data = data[keep]
+        mask = pd.Series(True, index=report.data.index)
+        filters = []
+        if statuses is not None and "Status" in report.data.columns:
+            mask &= report.data["Status"].isin(statuses)
+            filters.append("Status: " + (", ".join(statuses) or "none"))
+        term = search.strip().lower()
+        if term:
+            text = report.data.fillna("").astype(str).apply(lambda col: col.str.lower().str.contains(term, regex=False))
+            mask &= text.any(axis=1)
+            filters.append(f'search "{search.strip()}"')
+        data = data[mask].reset_index(drop=True)
+
+        if len(data.columns) == total_cols and len(data) == total_rows:
+            return report
+        parts = []
+        if len(data) != total_rows:
+            parts.append(f"{len(data)} of {total_rows} rows" + (f" ({'; '.join(filters)})" if filters else ""))
+        if len(data.columns) != total_cols:
+            parts.append(f"{len(data.columns)} of {total_cols} columns")
+        note = "Customised view: " + ", ".join(parts) + "."
+        if len(data) != total_rows:
+            note += " Summary figures cover the full report."
+        return replace(report, data=data, percent_columns=[c for c in report.percent_columns if c in data.columns],
+                       notes=[*report.notes, note])
 
     # --- Excel export -------------------------------------------------------------
     def to_excel(self, report: GeneratedReport) -> bytes:

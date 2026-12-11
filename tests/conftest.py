@@ -1,12 +1,18 @@
 import datetime as dt
+import os
 import sys
 from pathlib import Path
+
+# Tests always use the generated demo data, whatever the local .env selects (e.g. DATA_SOURCE=api).
+# Set before config.settings loads .env (which never overrides variables that are already set).
+os.environ["DATA_SOURCE"] = "json"
 
 import pytest
 
 ROOT = Path(__file__).resolve().parent.parent
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+for _path in (ROOT, ROOT / "tests"):  # project modules + test helpers (fake_hr_api)
+    if str(_path) not in sys.path:
+        sys.path.insert(0, str(_path))
 
 from config.settings import Settings  # noqa: E402
 from scripts.generate_sample_data import generate  # noqa: E402

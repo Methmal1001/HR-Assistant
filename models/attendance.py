@@ -25,11 +25,16 @@ class AttendanceRecord(DomainModel):
     check_in: dt.time | None = None
     check_out: dt.time | None = None
     work_hours: float | None = Field(default=None, ge=0, le=24)
+    # Set by a data source that knows each employee's shift (the HR API); otherwise derived from SHIFT_START.
+    minutes_late: int | None = Field(default=None, ge=0)
+    # The source system's own status name when it is more detailed (e.g. "Missing Out-Time", "Half Day").
+    source_status: str | None = None
 
     @model_validator(mode="after")
     def _check_times(self) -> "AttendanceRecord":
         attended = self.status in (AttendanceStatus.PRESENT, AttendanceStatus.LATE)
-        if attended and self.check_in is None:
+        if attended and self.check_in is None and self.check_out is None:
+            # (A source system may record only the check-out, e.g. "Missing In-Time".)
             raise ValueError(f"{self.record_id}: '{self.status.value}' requires a check-in time")
         if not attended and (self.check_in or self.check_out):
             raise ValueError(f"{self.record_id}: '{self.status.value}' must not have check-in/out times")

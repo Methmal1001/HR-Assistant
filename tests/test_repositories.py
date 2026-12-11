@@ -66,8 +66,8 @@ def test_models_accept_camel_case_for_phase2_api():
     assert emp.full_name == "Test User" and emp.is_current
 
 
-def test_api_source_not_available_in_phase1(data_dir):
-    with pytest.raises(DataLoadError, match="Phase 2"):
+def test_api_source_needs_signed_in_user(data_dir):
+    with pytest.raises(DataLoadError, match="Sign in"):
         create_repositories(Settings(data_dir=data_dir, data_source="api"))
 
 

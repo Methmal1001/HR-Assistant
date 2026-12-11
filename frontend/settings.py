@@ -8,6 +8,8 @@ import time
 import streamlit as st
 
 from config.constants import APP_PHASE, APP_VERSION
+from config.settings import BASE_DIR
+from services.container import chat_dir
 from frontend.components import card, card_title, chip, html
 from frontend.state import current_ollama_status, get_services, reload_services
 from frontend.theme import current_theme
@@ -31,6 +33,14 @@ def _delete_all_chats() -> None:
     st.toast(f"Deleted {count} conversation(s).", icon=":material/delete:")
 
 
+def _rel_folder(svc) -> str:
+    path = chat_dir(svc.settings, svc.user)
+    try:
+        return path.relative_to(BASE_DIR).as_posix() + "/"
+    except ValueError:
+        return path.name + "/"
+
+
 def _chat_history_card(svc) -> None:
     try:
         conversations = svc.chats.list()
@@ -40,7 +50,7 @@ def _chat_history_card(svc) -> None:
     _dl([
         ("Saved conversations", str(len(conversations))),
         ("Last activity", esc(fmt_datetime(conversations[0].updated_at)) if conversations else "-"),
-        ("Folder", esc(svc.settings.chat_history_dir.name + "/")),
+        ("Folder", esc(_rel_folder(svc))),
     ])
     st.write("")
     with st.popover("Delete all conversations", icon=":material/delete_sweep:", width="stretch",
@@ -98,12 +108,19 @@ def render_settings() -> None:
         st.caption("To change the URL or model, edit the .env file (see .env.example) and restart the app.")
 
     with c2, card("set_data"):
-        card_title("HR Data Source", "Phase 1 uses local, fictional demonstration data")
+        api = s.data_source == "api"
+        card_title("HR Data Source", "Test mode: live data from the HR API (read-only)" if api
+                   else "Phase 1 uses local, fictional demonstration data")
         dmin, dmax = svc.attendance.date_range()
         head = svc.employees.headcount()
+        location = ([("API address", esc(s.hr_api_base_url or "-")),
+                     ("Signed in as", esc(f"{svc.user.display_name} ({svc.user.username}) - {svc.user.role_label}")
+                                         if svc.user else "-"),
+                     ("Refreshed", f"every {s.hr_api_cache_seconds // 60} min, or with Reload data")]
+                    if api else [("Data folder", esc(s.data_dir.name + "/"))])
         _dl([
             ("Source", esc(svc.repositories.source_name)),
-            ("Data folder", esc(s.data_dir.name + "/")),
+            *location,
             ("Employees", f"{head['total_records']} ({head['current']} current)"),
             ("Attendance records", f"{len(svc.attendance.records()):,}"),
             ("Attendance period", f"{esc(fmt_date(dmin))} - {esc(fmt_date(dmax))}"),
@@ -112,11 +129,14 @@ def render_settings() -> None:
         ])
         st.write("")
         if st.button("Reload data", icon=":material/refresh:", width="stretch",
-                     help="Re-reads the JSON files and discards demo leave approvals made in this session."):
+                     help=("Downloads the data from the HR API again" if api else "Re-reads the JSON files")
+                     + " and discards demo leave approvals made in this session."):
             reload_services()
-            st.toast("Data reloaded from disk.", icon=":material/check_circle:")
+            st.toast("Data reloaded from the HR API." if api else "Data reloaded from disk.",
+                     icon=":material/check_circle:")
             st.rerun()
-        st.caption("Regenerate the demo data with: python scripts/generate_sample_data.py")
+        st.caption("Change the source with DATA_SOURCE in the .env file (api or json), then restart the app."
+                   if api else "Regenerate the demo data with: python scripts/generate_sample_data.py")
 
     c3, c4 = st.columns(2, gap="medium")
     with c3, card("set_theme"):
@@ -134,10 +154,10 @@ def render_settings() -> None:
         card_title("About", s.app_name)
         _dl([
             ("Version", APP_VERSION),
-            ("Phase", esc(APP_PHASE)),
+            ("Phase", "Test mode - HR data from the HR API (read-only)" if s.data_source == "api" else esc(APP_PHASE)),
             ("Company", esc(s.company_name)),
             ("Python", esc(platform.python_version())),
             ("Streamlit", esc(st.__version__)),
             ("AI runtime", "Ollama (local) - no cloud or paid AI services"),
-            ("Privacy", "All data and AI processing stay on this computer"),
+            ("Privacy", "HR data is read from your own HR API; AI processing stays on this computer" if s.data_source == "api" else "All data and AI processing stay on this computer"),
         ])

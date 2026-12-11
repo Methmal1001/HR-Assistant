@@ -72,8 +72,21 @@ def test_reports_page_generates_preview(data_dir):
     generate = next(b for b in at.button if b.label == "Generate preview")
     generate.click().run()
     assert not at.exception
-    report, content = at.session_state["report_preview"]
-    assert report.row_count > 0 and content[:2] == b"PK"
+    report = at.session_state["report_preview"]
+    assert report.row_count > 0
+    assert len(at.dataframe[0].value) == report.row_count
+
+
+def test_report_preview_search_limits_the_table(data_dir):
+    at = run_page("frontend.reports:render_reports", data_dir)
+    next(b for b in at.button if b.label == "Generate preview").click().run()
+    report = at.session_state["report_preview"]
+    name = report.data["Employee Name"].iloc[0]
+    at.text_input(key="rp_search").set_value(name).run()
+    assert not at.exception
+    shown = at.dataframe[0].value
+    assert 0 < len(shown) < report.row_count
+    assert set(shown["Employee Name"]) == {name}
 
 
 def test_chat_is_saved_and_can_be_reopened(data_dir, tmp_path):

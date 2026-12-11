@@ -34,7 +34,7 @@ class Settings(BaseModel):
 
     # --- HR data source ------------------------------------------------------
     # "json" = local demonstration data (Phase 1).
-    # "api"  = ASP.NET Core HR API (reserved for Phase 2, not implemented yet).
+    # "api"  = ASP.NET Core HR API (HR_API_* settings below).
     data_source: Literal["json", "api"] = "json"
     data_dir: Path = BASE_DIR / "data"
     export_dir: Path = BASE_DIR / "exports"
@@ -43,8 +43,15 @@ class Settings(BaseModel):
     # AI assistant conversations (saved locally, one JSON file per chat)
     chat_history_dir: Path = BASE_DIR / "chat_history"
 
-    # Reserved for Phase 2. Never displayed in the UI.
+    # --- HR API (DATA_SOURCE=api) -----------------------------------------------
+    # The ASP.NET Core HRManagement.API. Users sign in with their own HR system account (login page);
+    # no account or password is stored here. Read-only: only GET endpoints (plus sign-in / sign-out).
     hr_api_base_url: str | None = None
+    # Keep TRUE for real servers. FALSE only for a local development certificate (https://localhost).
+    hr_api_verify_tls: bool = True
+    hr_api_timeout: float = Field(default=30.0, gt=0)
+    # How long data fetched from the API is reused before it is downloaded again.
+    hr_api_cache_seconds: int = Field(default=300, ge=0)
 
     log_level: str = "INFO"
 
@@ -79,6 +86,9 @@ class Settings(BaseModel):
             "demo_data_auto_refresh": "DEMO_DATA_AUTO_REFRESH",
             "chat_history_dir": "CHAT_HISTORY_DIR",
             "hr_api_base_url": "HR_API_BASE_URL",
+            "hr_api_verify_tls": "HR_API_VERIFY_TLS",
+            "hr_api_timeout": "HR_API_TIMEOUT",
+            "hr_api_cache_seconds": "HR_API_CACHE_SECONDS",
             "log_level": "LOG_LEVEL",
         }
         values = {

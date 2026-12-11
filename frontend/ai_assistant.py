@@ -9,6 +9,7 @@ import time
 import streamlit as st
 
 from config.constants import SUGGESTED_QUESTIONS
+from frontend import chat_actions
 from frontend.components import chip, esc, html, icon, page_header
 from frontend.state import current_ollama_status, get_services
 from models.chat import ChatMessage, Conversation
@@ -43,6 +44,7 @@ def _ask(question: str) -> None:
 def _new_chat() -> None:
     st.session_state[ACTIVE_KEY] = None
     st.session_state.pop(PENDING_KEY, None)
+    st.session_state.pop(chat_actions.DRAFT_KEY, None)
 
 
 def _open_chat(conversation_id: str) -> None:
@@ -141,6 +143,7 @@ def _render_history(conv: Conversation | None) -> None:
             if msg.warning:
                 st.warning(msg.warning, icon=":material/cloud_off:")
             st.markdown(msg.content)
+            chat_actions.render(msg)
             _render_extras(msg, f"{conv.id}_{i}")
 
 
@@ -159,6 +162,13 @@ def _answer(question: str) -> bool:
         _user_bubble(question)
 
     with st.chat_message("assistant", avatar=AVATARS["assistant"]):
+        if chat_actions.handles(svc, question):  # a change in the HR system (prepared, then confirmed)
+            msg = chat_actions.run(svc, question)
+            conv.messages.append(msg)
+            _save(conv)
+            chat_actions.render(msg)
+            _render_extras(msg, f"{conv.id}_{len(conv.messages) - 1}")
+            return created
         started = time.perf_counter()
         try:
             with st.spinner("Analysing HR data..."):
@@ -222,7 +232,7 @@ def _toolbar(conv: Conversation) -> None:
         )
     with c_sug:
         with st.popover("Suggestions", icon=":material/lightbulb:", width="stretch"):
-            for i, q in enumerate(SUGGESTED_QUESTIONS):
+            for i, q in enumerate(_suggestions(get_services())):
                 st.button(q, key=f"pop_suggest_{i}", on_click=_ask, args=(q,), width="stretch")
     with c_new:
         st.button("New chat", icon=":material/edit_square:", key="chat_new_top", on_click=_new_chat,
@@ -234,19 +244,35 @@ def _toolbar(conv: Conversation) -> None:
                       on_click=_delete_chat, args=(conv.id,), type="primary", width="stretch")
 
 
+API_SUGGESTIONS = [
+    "What does the leave policy say?",
+    "Show the latest payroll summary",
+    "Add attendance for EMP0012 today, in 08:30 out 17:30",
+    "Which holidays are coming up?",
+]
+
+
+def _suggestions(svc) -> list[str]:
+    """The standard questions, plus HR-system look-ups and the attendance action when the HR API is connected."""
+    return SUGGESTED_QUESTIONS + API_SUGGESTIONS if getattr(svc, "actions", None) else SUGGESTED_QUESTIONS
+
+
 def _welcome() -> None:
     svc = get_services()
+    extra = (" When you ask, I can also read payroll, policies, leave balances and other HR-system data, and "
+             "add a manual attendance record - always shown to you first and saved only when you confirm."
+             if getattr(svc, "actions", None) else "")
     html(
         f'<div class="hr-hero"><div class="hr-hero-icon">{icon("smart_toy")}</div>'
         f'<h2>Hello! I\'m your HR AI Assistant.</h2>'
         f'<p>I can summarise attendance, find employees, check leave and generate Excel reports. '
         f'All figures are calculated by the application from {esc(svc.repositories.source_name)}; '
         f'the local AI model ({esc(svc.settings.ollama_model)}) only explains them - nothing leaves this '
-        f'computer. Your conversations are saved on this PC and listed in the sidebar.</p></div>'
+        f'computer. Your conversations are saved on this PC and listed in the sidebar.{esc(extra)}</p></div>'
     )
     html('<div class="hr-suggest-label">Try asking</div>')
     cols = st.columns(2, gap="small")
-    for i, q in enumerate(SUGGESTED_QUESTIONS):
+    for i, q in enumerate(_suggestions(svc)):
         with cols[i % 2]:
             st.button(q, key=f"suggest_{i}", on_click=_ask, args=(q,), width="stretch",
                       icon=":material/chat_bubble:")
