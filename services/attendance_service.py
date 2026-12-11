@@ -1,0 +1,226 @@
+"""Attendance calculations (all numbers are computed here with pandas, never by the LLM)."""
+
+from __future__ import annotations
+
+import datetime as dt
+from dataclasses import asdict, dataclass
+
+import pandas as pd
+
+from config.constants import ATTENDANCE_STATUS_ORDER, SHIFT_START
+from repositories.base import AttendanceRepository
+from services.employee_service import EmployeeService
+from utils.helpers import time_to_minutes
+
+ATTENDANCE_COLUMNS = [
+    "record_id", "employee_id", "employee_name", "department", "designation", "date",
+    "status", "check_in", "check_out", "work_hours", "minutes_late",
+]
+
+
+def attendance_rate(present: int, late: int, scheduled: int, on_leave: int) -> float:
+    """(Present + Late) / (Scheduled - On leave) as a percentage; 0 when nobody was expected."""
+    expected = scheduled - on_leave
+    return round((present + late) / expected * 100, 1) if expected > 0 else 0.0
+
+
+@dataclass(frozen=True)
+class AttendanceSummary:
+    start: dt.date
+    end: dt.date
+    working_days: int
+    scheduled: int
+    present: int
+    late: int
+    absent: int
+    on_leave: int
+
+    @property
+    def attended(self) -> int:
+        return self.present + self.late
+
+    @property
+    def rate(self) -> float:
+        return attendance_rate(self.present, self.late, self.scheduled, self.on_leave)
+
+    def as_dict(self) -> dict:
+        return {**asdict(self), "attended": self.attended, "attendance_rate": self.rate}
+
+
+class AttendanceService:
+    def __init__(self, repository: AttendanceRepository, employees: EmployeeService):
+        self._repo = repository
+        self._employees = employees
+        self._df = pd.DataFrame(columns=ATTENDANCE_COLUMNS)
+        self.refresh()
+
+    def refresh(self) -> None:
+        records = self._repo.get_all()
+        shift_start = time_to_minutes(SHIFT_START)
+        rows = [
+            {
+                "record_id": r.record_id,
+                "employee_id": r.employee_id,
+                "date": pd.Timestamp(r.date),
+                "status": r.status.value,
+                "check_in": r.check_in,
+                "check_out": r.check_out,
+                "work_hours": r.work_hours,
+                "minutes_late": (
+                    max(time_to_minutes(r.check_in) - shift_start, 0)
+                    if r.status.value == "Late" and r.check_in else 0
+                ),
+            }
+            for r in records
+        ]
+        df = pd.DataFrame(rows)
+        if df.empty:
+            self._df = pd.DataFrame(columns=ATTENDANCE_COLUMNS)
+            return
+        emp = self._employees.dataframe()[["employee_id", "employee_name", "department", "designation"]]
+        df = df.merge(emp, on="employee_id", how="left")
+        df["employee_name"] = df["employee_name"].fillna("Unknown employee")
+        df["department"] = df["department"].fillna("Unassigned")
+        df["designation"] = df["designation"].fillna("-")
+        self._df = df[ATTENDANCE_COLUMNS].sort_values(["date", "employee_id"], ignore_index=True)
+
+    # --- Basic accessors --------------------------------------------------------
+    @property
+    def has_data(self) -> bool:
+        return not self._df.empty
+
+    def reference_date(self) -> dt.date:
+        """'Today' for the demo = the latest date that has attendance records."""
+        if self._df.empty:
+            return dt.date.today()
+        return self._df["date"].max().date()
+
+    def date_range(self) -> tuple[dt.date, dt.date]:
+        if self._df.empty:
+            today = dt.date.today()
+            return today, today
+        return self._df["date"].min().date(), self._df["date"].max().date()
+
+    def available_months(self) -> list[tuple[int, int]]:
+        if self._df.empty:
+            return []
+        months = self._df["date"].dt.to_period("M").drop_duplicates().sort_values()
+        return [(p.year, p.month) for p in months]
+
+    def recorded_days(self, start: dt.date, end: dt.date) -> list[dt.date]:
+        df = self.records(start, end)
+        return sorted({d.date() for d in df["date"]})
+
+    def records(
+        self,
+        start: dt.date | None = None,
+        end: dt.date | None = None,
+        department: str | None = None,
+        statuses: list[str] | None = None,
+        employee_id: str | None = None,
+    ) -> pd.DataFrame:
+        df = self._df
+        if start:
+            df = df[df["date"] >= pd.Timestamp(start)]
+        if end:
+            df = df[df["date"] <= pd.Timestamp(end)]
+        if department:
+            df = df[df["department"] == department]
+        if statuses:
+            df = df[df["status"].isin(statuses)]
+        if employee_id:
+            df = df[df["employee_id"] == employee_id]
+        return df.reset_index(drop=True)
+
+    # --- Summaries ----------------------------------------------------------------
+    def summary(self, start: dt.date, end: dt.date, department: str | None = None,
+                employee_id: str | None = None) -> AttendanceSummary:
+        df = self.records(start, end, department=department, employee_id=employee_id)
+        counts = df["status"].value_counts()
+        return AttendanceSummary(
+            start=start,
+            end=end,
+            working_days=int(df["date"].nunique()),
+            scheduled=int(len(df)),
+            present=int(counts.get("Present", 0)),
+            late=int(counts.get("Late", 0)),
+            absent=int(counts.get("Absent", 0)),
+            on_leave=int(counts.get("On Leave", 0)),
+        )
+
+    def daily_summary(self, day: dt.date, department: str | None = None) -> AttendanceSummary:
+        return self.summary(day, day, department)
+
+    def _status_pivot(self, df: pd.DataFrame, by: str | list[str]) -> pd.DataFrame:
+        pivot = df.pivot_table(index=by, columns="status", values="record_id", aggfunc="count", fill_value=0)
+        for status in ATTENDANCE_STATUS_ORDER:
+            if status not in pivot.columns:
+                pivot[status] = 0
+        pivot = pivot[ATTENDANCE_STATUS_ORDER].astype(int)
+        pivot.columns.name = None
+        pivot["Scheduled"] = pivot[ATTENDANCE_STATUS_ORDER].sum(axis=1)
+        pivot["Attended"] = pivot["Present"] + pivot["Late"]
+        expected = pivot["Scheduled"] - pivot["On Leave"]
+        pivot["Attendance %"] = (pivot["Attended"] / expected.where(expected > 0) * 100).fillna(0).round(1)
+        return pivot.reset_index()
+
+    def daily_trend(self, start: dt.date, end: dt.date, department: str | None = None) -> pd.DataFrame:
+        df = self.records(start, end, department=department)
+        if df.empty:
+            return pd.DataFrame(columns=["date", *ATTENDANCE_STATUS_ORDER, "Scheduled", "Attended", "Attendance %"])
+        return self._status_pivot(df, "date")
+
+    def monthly_overview(self, department: str | None = None) -> pd.DataFrame:
+        df = self.records(department=department)
+        if df.empty:
+            return pd.DataFrame()
+        df = df.assign(month=df["date"].dt.to_period("M").dt.to_timestamp())
+        out = self._status_pivot(df, "month")
+        days = df.groupby("month")["date"].nunique().reset_index(name="Working days")
+        return out.merge(days, on="month")
+
+    def department_summary(self, start: dt.date, end: dt.date) -> pd.DataFrame:
+        df = self.records(start, end)
+        if df.empty:
+            return pd.DataFrame(columns=["department", "Employees", *ATTENDANCE_STATUS_ORDER,
+                                         "Scheduled", "Attended", "Attendance %", "Avg minutes late"])
+        out = self._status_pivot(df, "department")
+        heads = df.groupby("department")["employee_id"].nunique().reset_index(name="Employees")
+        late = df[df["status"] == "Late"].groupby("department")["minutes_late"].mean().round(0)
+        out = heads.merge(out, on="department")
+        out["Avg minutes late"] = out["department"].map(late).fillna(0).astype(int)
+        return out.sort_values("department", ignore_index=True)
+
+    def employee_summary(self, start: dt.date, end: dt.date, department: str | None = None) -> pd.DataFrame:
+        df = self.records(start, end, department=department)
+        if df.empty:
+            return pd.DataFrame(columns=["employee_id", "employee_name", "department", "designation",
+                                         *ATTENDANCE_STATUS_ORDER, "Scheduled", "Attended", "Attendance %",
+                                         "Avg check-in", "Total hours"])
+        out = self._status_pivot(df, ["employee_id", "employee_name", "department", "designation"])
+        attended = df[df["check_in"].notna()].copy()
+        attended["ci_min"] = attended["check_in"].map(time_to_minutes)
+        avg_ci = attended.groupby("employee_id")["ci_min"].mean()
+        hours = attended.groupby("employee_id")["work_hours"].sum().round(1)
+        out["Avg check-in"] = out["employee_id"].map(avg_ci).map(
+            lambda m: f"{int(m) // 60:02d}:{int(m) % 60:02d}" if pd.notna(m) else "-"
+        )
+        out["Total hours"] = out["employee_id"].map(hours).fillna(0.0)
+        return out.sort_values("employee_id", ignore_index=True)
+
+    def top_late(self, start: dt.date, end: dt.date, limit: int = 5) -> pd.DataFrame:
+        df = self.records(start, end, statuses=["Late"])
+        if df.empty:
+            return pd.DataFrame(columns=["employee_id", "employee_name", "department", "late_days", "avg_minutes_late"])
+        out = df.groupby(["employee_id", "employee_name", "department"]).agg(
+            late_days=("record_id", "count"), avg_minutes_late=("minutes_late", "mean")
+        ).reset_index()
+        out["avg_minutes_late"] = out["avg_minutes_late"].round(0).astype(int)
+        return out.sort_values(["late_days", "avg_minutes_late"], ascending=False).head(limit).reset_index(drop=True)
+
+    def top_absent(self, start: dt.date, end: dt.date, limit: int = 5) -> pd.DataFrame:
+        df = self.records(start, end, statuses=["Absent"])
+        if df.empty:
+            return pd.DataFrame(columns=["employee_id", "employee_name", "department", "absent_days"])
+        out = df.groupby(["employee_id", "employee_name", "department"]).size().reset_index(name="absent_days")
+        return out.sort_values("absent_days", ascending=False).head(limit).reset_index(drop=True)

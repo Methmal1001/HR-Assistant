@@ -1,0 +1,91 @@
+"""Application settings loaded from environment variables / .env file.
+
+All runtime configuration lives here so that Phase 2 (real HR API integration)
+only needs new environment values, not code changes in the UI.
+"""
+
+from __future__ import annotations
+
+import os
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from dotenv import load_dotenv
+from pydantic import BaseModel, Field, ValidationError, field_validator
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+load_dotenv(BASE_DIR / ".env", override=False)
+
+
+class Settings(BaseModel):
+    """Validated application settings."""
+
+    app_name: str = "HR AI Assistant"
+    company_name: str = "Demo Company (Pvt) Ltd"
+
+    # --- Local AI (Ollama) -------------------------------------------------
+    ollama_base_url: str = "http://localhost:11434"
+    ollama_model: str = "llama3.1:8b"
+    ollama_timeout: float = Field(default=180.0, gt=0)
+    ollama_temperature: float = Field(default=0.2, ge=0, le=2)
+    ollama_num_ctx: int = Field(default=8192, ge=2048)
+
+    # --- HR data source ------------------------------------------------------
+    # "json" = local demonstration data (Phase 1).
+    # "api"  = ASP.NET Core HR API (reserved for Phase 2, not implemented yet).
+    data_source: Literal["json", "api"] = "json"
+    data_dir: Path = BASE_DIR / "data"
+    export_dir: Path = BASE_DIR / "exports"
+
+    # Reserved for Phase 2. Never displayed in the UI.
+    hr_api_base_url: str | None = None
+
+    log_level: str = "INFO"
+
+    @field_validator("ollama_base_url")
+    @classmethod
+    def _validate_url(cls, value: str) -> str:
+        value = value.strip().rstrip("/")
+        if not value.startswith(("http://", "https://")):
+            raise ValueError("OLLAMA_BASE_URL must start with http:// or https://")
+        return value
+
+    @field_validator("data_dir", "export_dir")
+    @classmethod
+    def _resolve_path(cls, value: Path) -> Path:
+        path = Path(value)
+        return path if path.is_absolute() else (BASE_DIR / path).resolve()
+
+    @classmethod
+    def from_env(cls) -> "Settings":
+        """Build settings from environment variables (unset values use defaults)."""
+        mapping = {
+            "app_name": "APP_NAME",
+            "company_name": "COMPANY_NAME",
+            "ollama_base_url": "OLLAMA_BASE_URL",
+            "ollama_model": "OLLAMA_MODEL",
+            "ollama_timeout": "OLLAMA_TIMEOUT",
+            "ollama_temperature": "OLLAMA_TEMPERATURE",
+            "ollama_num_ctx": "OLLAMA_NUM_CTX",
+            "data_source": "DATA_SOURCE",
+            "data_dir": "DATA_DIR",
+            "export_dir": "EXPORT_DIR",
+            "hr_api_base_url": "HR_API_BASE_URL",
+            "log_level": "LOG_LEVEL",
+        }
+        values = {
+            field: os.environ[env]
+            for field, env in mapping.items()
+            if os.environ.get(env, "").strip()
+        }
+        try:
+            return cls(**values)
+        except ValidationError as exc:
+            raise RuntimeError(f"Invalid configuration in .env: {exc}") from exc
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    return Settings.from_env()

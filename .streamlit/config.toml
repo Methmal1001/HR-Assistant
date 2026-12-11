@@ -1,0 +1,34 @@
+# Light and dark themes are both defined, so users can switch between
+# Light / Dark / System from the app menu (top-right) -> Settings.
+[theme]
+baseRadius = "0.6rem"
+
+[theme.light]
+primaryColor = "#2563eb"
+backgroundColor = "#f5f7fb"
+secondaryBackgroundColor = "#eef1f6"
+textColor = "#111827"
+
+[theme.light.sidebar]
+backgroundColor = "#ffffff"
+secondaryBackgroundColor = "#f3f5f9"
+
+[theme.dark]
+primaryColor = "#5b9cf5"
+backgroundColor = "#0d1117"
+secondaryBackgroundColor = "#1b2230"
+textColor = "#eef1f6"
+
+[theme.dark.sidebar]
+backgroundColor = "#111722"
+secondaryBackgroundColor = "#1b2230"
+
+[client]
+toolbarMode = "viewer"
+showErrorDetails = "none"
+
+[browser]
+gatherUsageStats = false
+
+[server]
+runOnSave = false

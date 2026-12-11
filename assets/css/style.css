@@ -1,0 +1,367 @@
+/* =====================================================================
+   HR AI Assistant - custom styling on top of Streamlit.
+   Colour tokens (--hr-*) are injected per theme by frontend/theme.py.
+   ===================================================================== */
+
+html, body, [class*="css"], .stApp {
+  font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
+}
+
+.stApp { background: var(--hr-page); }
+
+/* Main container spacing */
+.block-container, [data-testid="stMainBlockContainer"] {
+  padding-top: 1.6rem;
+  padding-bottom: 3rem;
+  max-width: 1480px;
+}
+
+/* Hide default chrome we do not need */
+#MainMenu { visibility: visible; }
+footer, [data-testid="stDecoration"] { display: none !important; }
+header[data-testid="stHeader"] { background: transparent; }
+
+/* ---------- Sidebar ------------------------------------------------- */
+section[data-testid="stSidebar"] {
+  background: var(--hr-sidebar);
+  border-right: 1px solid var(--hr-border);
+}
+section[data-testid="stSidebar"] [data-testid="stSidebarNav"] a {
+  border-radius: 10px;
+  margin: 1px 0;
+  padding-top: 0.35rem;
+  padding-bottom: 0.35rem;
+}
+section[data-testid="stSidebar"] [data-testid="stSidebarNav"] a[aria-current="page"] {
+  background: var(--hr-accent-soft);
+}
+section[data-testid="stSidebar"] [data-testid="stSidebarNav"] a[aria-current="page"] span {
+  color: var(--hr-accent) !important;
+  font-weight: 600;
+}
+[data-testid="stSidebarNavSeparator"] { border-color: var(--hr-border); }
+[data-testid="stNavSectionHeader"] {
+  font-size: 0.68rem !important;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--hr-muted) !important;
+}
+
+.hr-side-footer {
+  border: 1px solid var(--hr-border);
+  background: var(--hr-card);
+  border-radius: 12px;
+  padding: 0.75rem 0.85rem;
+  font-size: 0.78rem;
+  color: var(--hr-muted);
+  line-height: 1.5;
+}
+.hr-side-footer b { color: var(--hr-text); font-weight: 600; }
+
+/* ---------- Icons (Material Symbols font bundled with Streamlit) ----- */
+.msr {
+  font-family: "Material Symbols Rounded";
+  font-weight: normal;
+  font-style: normal;
+  font-size: 20px;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-block;
+  white-space: nowrap;
+  direction: ltr;
+  -webkit-font-feature-settings: "liga";
+  font-feature-settings: "liga";
+  -webkit-font-smoothing: antialiased;
+  vertical-align: middle;
+  user-select: none;
+}
+
+/* ---------- Page header --------------------------------------------- */
+.hr-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1.1rem;
+}
+.hr-header-left { display: flex; align-items: center; gap: 0.9rem; }
+.hr-header-icon {
+  width: 46px; height: 46px;
+  border-radius: 13px;
+  display: flex; align-items: center; justify-content: center;
+  background: linear-gradient(135deg, var(--hr-accent), var(--hr-accent-2));
+  color: #fff;
+  box-shadow: 0 6px 16px var(--hr-accent-shadow);
+}
+.hr-header-icon .msr { font-size: 26px; }
+.hr-header h1 {
+  font-size: 1.55rem !important;
+  font-weight: 700 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  color: var(--hr-text);
+  letter-spacing: -0.01em;
+}
+.hr-header p { margin: 0.1rem 0 0 0; color: var(--hr-muted); font-size: 0.9rem; }
+.hr-header-right { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+
+/* ---------- Chips / badges ------------------------------------------ */
+.hr-chip {
+  display: inline-flex; align-items: center; gap: 0.35rem;
+  padding: 0.28rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.76rem; font-weight: 600;
+  border: 1px solid var(--hr-border);
+  background: var(--hr-card);
+  color: var(--hr-text-2);
+  white-space: nowrap;
+}
+.hr-chip .msr { font-size: 16px; }
+.hr-chip.demo { background: var(--hr-warn-soft); color: var(--hr-warn-text); border-color: transparent; }
+.hr-chip.ok { background: var(--hr-good-soft); color: var(--hr-good-text); border-color: transparent; }
+.hr-chip.bad { background: var(--hr-bad-soft); color: var(--hr-bad-text); border-color: transparent; }
+.hr-chip.warn { background: var(--hr-warn-soft); color: var(--hr-warn-text); border-color: transparent; }
+.hr-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+.hr-badge {
+  display: inline-block;
+  padding: 0.12rem 0.55rem;
+  border-radius: 999px;
+  font-size: 0.74rem; font-weight: 600;
+}
+.hr-badge.good { background: var(--hr-good-soft); color: var(--hr-good-text); }
+.hr-badge.warn { background: var(--hr-warn-soft); color: var(--hr-warn-text); }
+.hr-badge.bad { background: var(--hr-bad-soft); color: var(--hr-bad-text); }
+.hr-badge.info { background: var(--hr-accent-soft); color: var(--hr-accent); }
+.hr-badge.neutral { background: var(--hr-neutral-soft); color: var(--hr-text-2); }
+
+/* ---------- KPI cards -------------------------------------------------- */
+.hr-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(148px, 1fr));
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+.hr-kpi {
+  background: var(--hr-card);
+  border: 1px solid var(--hr-border);
+  border-radius: 14px;
+  padding: 0.95rem 1rem 0.85rem 1rem;
+  box-shadow: var(--hr-shadow);
+  position: relative;
+  min-height: 112px;
+}
+.hr-kpi-top { display: flex; align-items: center; justify-content: space-between; }
+.hr-kpi-label { font-size: 0.8rem; color: var(--hr-muted); font-weight: 600; }
+.hr-kpi-icon {
+  width: 32px; height: 32px; border-radius: 9px;
+  display: flex; align-items: center; justify-content: center;
+}
+.hr-kpi-icon .msr { font-size: 19px; }
+.hr-kpi-value {
+  font-size: 1.75rem; font-weight: 700; color: var(--hr-text);
+  margin-top: 0.35rem; line-height: 1.15; letter-spacing: -0.01em;
+}
+.hr-kpi-sub { font-size: 0.76rem; color: var(--hr-muted); margin-top: 0.25rem; }
+.hr-kpi-sub .up { color: var(--hr-good-text); font-weight: 600; }
+.hr-kpi-sub .down { color: var(--hr-bad-text); font-weight: 600; }
+
+.tone-blue   .hr-kpi-icon { background: var(--hr-accent-soft); color: var(--hr-accent); }
+.tone-green  .hr-kpi-icon { background: var(--hr-good-soft); color: var(--hr-good-text); }
+.tone-red    .hr-kpi-icon { background: var(--hr-bad-soft); color: var(--hr-bad-text); }
+.tone-amber  .hr-kpi-icon { background: var(--hr-warn-soft); color: var(--hr-warn-text); }
+.tone-violet .hr-kpi-icon { background: var(--hr-violet-soft); color: var(--hr-violet-text); }
+.tone-teal   .hr-kpi-icon { background: var(--hr-teal-soft); color: var(--hr-teal-text); }
+
+/* ---------- Cards (st.container(key="card_...")) -------------------- */
+[class*="st-key-card_"] {
+  background: var(--hr-card);
+  border: 1px solid var(--hr-border) !important;
+  border-radius: 14px !important;
+  box-shadow: var(--hr-shadow);
+  padding: 1rem 1.1rem 0.9rem 1.1rem;
+}
+.hr-card-title {
+  display: flex; align-items: center; justify-content: space-between; gap: 0.5rem;
+  margin-bottom: 0.15rem;
+}
+.hr-card-title h3 {
+  font-size: 1rem !important; font-weight: 650 !important;
+  margin: 0 !important; padding: 0 !important; color: var(--hr-text);
+}
+.hr-card-sub { font-size: 0.8rem; color: var(--hr-muted); margin: 0 0 0.4rem 0; }
+
+/* ---------- Activity feed ------------------------------------------- */
+.hr-feed { list-style: none; padding: 0; margin: 0.2rem 0 0 0; }
+.hr-feed li {
+  display: flex; gap: 0.75rem; align-items: flex-start;
+  padding: 0.6rem 0; border-bottom: 1px solid var(--hr-border);
+}
+.hr-feed li:last-child { border-bottom: none; }
+.hr-feed-icon {
+  flex: 0 0 32px; height: 32px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+}
+.hr-feed-icon .msr { font-size: 17px; }
+.hr-feed-title { font-size: 0.86rem; font-weight: 600; color: var(--hr-text); }
+.hr-feed-detail { font-size: 0.78rem; color: var(--hr-muted); }
+.hr-feed-date { margin-left: auto; font-size: 0.74rem; color: var(--hr-muted); white-space: nowrap; }
+
+/* ---------- Simple list rows ---------------------------------------- */
+.hr-row {
+  display: flex; align-items: center; gap: 0.7rem;
+  padding: 0.5rem 0; border-bottom: 1px solid var(--hr-border);
+}
+.hr-row:last-child { border-bottom: none; }
+.hr-avatar {
+  width: 34px; height: 34px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 0.78rem; font-weight: 700;
+  background: var(--hr-accent-soft); color: var(--hr-accent);
+  flex: 0 0 auto;
+}
+.hr-row-main { flex: 1; min-width: 0; }
+.hr-row-title { font-size: 0.86rem; font-weight: 600; color: var(--hr-text); }
+.hr-row-sub { font-size: 0.76rem; color: var(--hr-muted); }
+
+/* ---------- Profile panel ------------------------------------------- */
+.hr-profile-head { display: flex; gap: 0.9rem; align-items: center; margin-bottom: 0.8rem; }
+.hr-profile-avatar {
+  width: 60px; height: 60px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 1.25rem; font-weight: 700; color: #fff;
+  background: linear-gradient(135deg, var(--hr-accent), var(--hr-accent-2));
+}
+.hr-profile-name { font-size: 1.12rem; font-weight: 700; color: var(--hr-text); }
+.hr-profile-role { font-size: 0.84rem; color: var(--hr-muted); }
+.hr-dl { display: grid; grid-template-columns: 120px 1fr; gap: 0.45rem 0.8rem; font-size: 0.84rem; }
+.hr-dl dt, .hr-dl dd { font-size: 0.84rem !important; line-height: 1.45 !important; padding: 0 !important; }
+.hr-dl dt { color: var(--hr-muted); font-weight: 500; }
+.hr-dl dd { margin: 0 !important; color: var(--hr-text); font-weight: 600; word-break: break-word; }
+.hr-mini-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.5rem; margin: 0.8rem 0 0.4rem 0; }
+.hr-mini-stat {
+  border: 1px solid var(--hr-border); border-radius: 10px; padding: 0.5rem; text-align: center;
+}
+.hr-mini-stat b { display: block; font-size: 1.1rem; color: var(--hr-text); }
+.hr-mini-stat span { font-size: 0.7rem; color: var(--hr-muted); }
+
+/* ---------- Banners ------------------------------------------------- */
+.hr-banner {
+  display: flex; gap: 0.7rem; align-items: flex-start;
+  border-radius: 12px; padding: 0.75rem 0.95rem; margin-bottom: 1rem;
+  font-size: 0.85rem; border: 1px solid transparent;
+}
+.hr-banner .msr { font-size: 20px; margin-top: 1px; }
+.hr-banner.info { background: var(--hr-accent-soft); color: var(--hr-text); }
+.hr-banner.info .msr { color: var(--hr-accent); }
+.hr-banner.warn { background: var(--hr-warn-soft); color: var(--hr-text); }
+.hr-banner.warn .msr { color: var(--hr-warn-text); }
+
+/* ---------- AI assistant -------------------------------------------- */
+.hr-hero {
+  border-radius: 18px;
+  padding: 1.6rem 1.6rem 1.4rem 1.6rem;
+  background:
+    radial-gradient(1200px 300px at 0% 0%, var(--hr-accent-soft), transparent 60%),
+    var(--hr-card);
+  border: 1px solid var(--hr-border);
+  box-shadow: var(--hr-shadow);
+  margin-bottom: 1rem;
+}
+.hr-hero h2 { font-size: 1.3rem !important; margin: 0 0 0.3rem 0 !important; padding: 0 !important; color: var(--hr-text); }
+.hr-hero p { color: var(--hr-muted); margin: 0; font-size: 0.9rem; }
+.hr-hero-icon {
+  width: 52px; height: 52px; border-radius: 16px; margin-bottom: 0.8rem;
+  display: flex; align-items: center; justify-content: center; color: #fff;
+  background: linear-gradient(135deg, var(--hr-accent), var(--hr-accent-2));
+}
+.hr-hero-icon .msr { font-size: 30px; }
+.hr-suggest-label { font-size: 0.78rem; font-weight: 600; color: var(--hr-muted); margin: 0.4rem 0 0.4rem 0;
+  text-transform: uppercase; letter-spacing: 0.06em; }
+
+[class*="st-key-suggest_"] button {
+  justify-content: flex-start;
+  text-align: left;
+  border-radius: 12px;
+  border: 1px solid var(--hr-border);
+  background: var(--hr-card);
+  min-height: 3rem;
+  white-space: normal;
+}
+[class*="st-key-suggest_"] button:hover {
+  border-color: var(--hr-accent);
+  color: var(--hr-accent);
+  background: var(--hr-accent-soft);
+}
+
+/* Chat bubbles */
+[data-testid="stChatMessage"] {
+  background: transparent;
+  padding: 0.35rem 0;
+  gap: 0.75rem;
+}
+[data-testid="stChatMessage"]:not(:has(.hr-role-user)) [data-testid="stChatMessageContent"] {
+  background: var(--hr-card);
+  border: 1px solid var(--hr-border);
+  border-radius: 4px 16px 16px 16px;
+  padding: 0.75rem 1rem;
+  box-shadow: var(--hr-shadow);
+}
+[data-testid="stChatMessage"]:has(.hr-role-user) {
+  flex-direction: row-reverse;
+}
+[data-testid="stChatMessage"]:has(.hr-role-user) [data-testid="stChatMessageContent"] {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+}
+/* The user bubble itself: right-aligned, sized to its text */
+.hr-role-user {
+  width: fit-content;
+  max-width: 78%;
+  margin-left: auto;
+  background: var(--hr-accent);
+  color: #fff;
+  border-radius: 16px 4px 16px 16px;
+  padding: 0.6rem 1rem;
+  white-space: pre-wrap;
+  font-size: 0.95rem;
+  line-height: 1.5;
+  box-shadow: 0 2px 8px var(--hr-accent-shadow);
+}
+[data-testid="stChatMessage"]:not(:has(.hr-role-user)) [data-testid^="stChatMessageAvatar"] {
+  background: linear-gradient(135deg, var(--hr-accent), var(--hr-accent-2)) !important;
+  color: #fff !important;
+}
+[data-testid="stChatMessage"]:has(.hr-role-user) [data-testid^="stChatMessageAvatar"] {
+  background: var(--hr-neutral-soft) !important;
+  color: var(--hr-text-2) !important;
+}
+[data-testid="stChatMessageContent"] table { font-size: 0.84rem; }
+[data-testid="stChatInput"] {
+  border-radius: 14px;
+  box-shadow: var(--hr-shadow);
+}
+.hr-msg-meta { font-size: 0.72rem; color: var(--hr-muted); margin-top: 0.35rem; }
+
+/* ---------- Native widget polish ------------------------------------ */
+[data-testid="stDataFrame"] { border-radius: 12px; overflow: hidden; }
+.stTabs [data-baseweb="tab-list"] { gap: 0.25rem; border-bottom: 1px solid var(--hr-border); }
+.stTabs [data-baseweb="tab"] { padding: 0.45rem 0.9rem; font-weight: 600; }
+.stDownloadButton button, .stButton button { border-radius: 10px; font-weight: 600; }
+[data-testid="stExpander"] details { border-radius: 12px; border-color: var(--hr-border); }
+.hr-empty {
+  text-align: center; padding: 2rem 1rem; color: var(--hr-muted); font-size: 0.9rem;
+}
+.hr-empty .msr { font-size: 38px; display: block; margin: 0 auto 0.4rem auto; opacity: 0.6; }
+.hr-footnote { font-size: 0.74rem; color: var(--hr-muted); margin-top: 0.3rem; }
+
+@media (max-width: 900px) {
+  .hr-header h1 { font-size: 1.3rem !important; }
+  .hr-kpi-value { font-size: 1.45rem; }
+  .hr-mini-stats { grid-template-columns: repeat(2, 1fr); }
+  .hr-role-user { max-width: 100%; }
+}
