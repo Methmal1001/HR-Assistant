@@ -95,6 +95,10 @@ STATUS_TONE = {
     "Present": "good", "Late": "warn", "Absent": "bad", "On Leave": "info",
     "Approved": "good", "Pending": "warn", "Rejected": "bad",
     "Active": "good", "Probation": "warn", "Contract": "info", "Resigned": "neutral",
+    # workflow automation
+    "Success": "good", "Failed": "bad", "Running": "info", "Queued": "warn", "Skipped": "neutral",
+    "Inactive": "neutral", "Not imported": "warn", "Unknown": "neutral", "Connected": "good", "Offline": "bad",
+    "Disabled": "neutral",
 }
 
 
@@ -136,6 +140,8 @@ def status_styler(df, columns: Iterable[str] = ("Status",)):
         "Active": "rgba(10,172,35,0.16)", "Probation": "rgba(251,179,21,0.22)",
         "Contract": "rgba(37,125,224,0.16)", "Resigned": "rgba(128,128,128,0.18)",
         "Not Checked In": "rgba(128,128,128,0.18)",
+        "Success": "rgba(10,172,35,0.16)", "Failed": "rgba(220,60,61,0.18)", "Running": "rgba(37,125,224,0.16)",
+        "Queued": "rgba(251,179,21,0.22)", "Skipped": "rgba(128,128,128,0.18)",
     }
     cols = [c for c in columns if c in df.columns]
     return df.style.map(lambda v: f"background-color: {colors[v]}" if v in colors else "", subset=cols)

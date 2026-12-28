@@ -19,3 +19,7 @@ Thumbs.db
 
 # Saved AI assistant conversations (local only)
 chat_history/
+
+# Workflow automation: local run log and n8n settings with secrets
+automation_state/
+automation/.env

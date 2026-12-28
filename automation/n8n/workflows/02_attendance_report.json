@@ -1,0 +1,719 @@
+{
+  "id": "hrAsstWfAttRep01",
+  "name": "HR Assistant - Attendance Report Generation",
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "// Turns the trigger (schedule, app webhook or event webhook) into one run description.\n// Only known, non-personal fields are passed on; the HR Assistant validates them again.\nconst WF = 'attendance_report';\nconst ALLOWED_PARAMS = [\"period\", \"days_back\"];\nconst EVENT_FIELDS = [];\nconst input = $input.first().json;\nconst fromWebhook = input.headers !== undefined && input.body !== undefined;\nconst body = fromWebhook && input.body && typeof input.body === 'object' ? input.body : {};\nif (body.request_id !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._:-]{5,99}$/.test(String(body.request_id))) {\n  throw new Error('Invalid request_id');\n}\nif (body.workflow !== undefined && body.workflow !== WF) {\n  throw new Error(`This webhook belongs to ${WF}, not ${body.workflow}`);\n}\nlet trigger = 'schedule';\nlet requestId = `sched-${WF}-${$execution.id}`;\nlet dataMode = null;\nlet raw = fromWebhook ? body.params : input.params;\nif (fromWebhook) {\n  trigger = ['manual', 'test'].includes(body.trigger) ? body.trigger : 'webhook';\n  requestId = body.request_id ? String(body.request_id) : `evt-${WF}-${$execution.id}`;\n  dataMode = ['demo', 'live'].includes(body.data_mode) ? body.data_mode : null;\n}\nconst params = {};\nif (raw && typeof raw === 'object' && !Array.isArray(raw)) {\n  for (const k of ALLOWED_PARAMS) if (raw[k] !== undefined) params[k] = raw[k];\n}\nlet payload = params;\nconst ev = body.event && typeof body.event === 'object' ? body.event : (body.event_type ? body : null);\nif (ev && EVENT_FIELDS.length) {\n  const event = {};\n  for (const f of EVENT_FIELDS) if (ev[f] !== undefined && ev[f] !== null) event[f] = ev[f];\n  payload = { mode: 'event', event };\n}\nreturn [{ json: { workflow: WF, request_id: requestId, trigger, data_mode: dataMode, payload,\n  n8n_execution_id: String($execution.id) } }];\n"
+      },
+      "id": "48e5c8f2-7f55-5a7b-918a-6a1775f74c36",
+      "name": "Prepare run",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "30 18 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "52079723-af35-52a7-962e-ba4c4da9d715",
+      "name": "Schedule: Daily report - weekdays at 18:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"params\": {\n    \"period\": \"daily\"\n  }\n}",
+        "options": {}
+      },
+      "id": "99906c5e-fb98-5d6b-afbb-d009a7c93459",
+      "name": "Schedule 1 options",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "45 18 * * 5"
+            }
+          ]
+        }
+      },
+      "id": "68f3ad8a-ac7c-51a8-b336-2520842dbf4f",
+      "name": "Schedule: Weekly report - Fridays at 18:45",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"params\": {\n    \"period\": \"weekly\"\n  }\n}",
+        "options": {}
+      },
+      "id": "a3679005-8cd6-5be8-a633-2631ea72fb0d",
+      "name": "Schedule 2 options",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 1 * *"
+            }
+          ]
+        }
+      },
+      "id": "19b7ec20-f467-50c1-8a57-db598ba41db2",
+      "name": "Schedule: Monthly report (previous month) - 1st of the month",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"params\": {\n    \"period\": \"monthly\",\n    \"days_back\": 1\n  }\n}",
+        "options": {}
+      },
+      "id": "134670c8-115c-5d43-827c-ed40d2db698c",
+      "name": "Schedule 3 options",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "hr-assistant-attendance-report",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "18e14e76-cd60-5199-b9c7-ccde58836991",
+      "name": "Webhook: run from the app",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        110,
+        480
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hrAsstWebhook001",
+          "name": "HR Assistant Webhook Secret"
+        }
+      },
+      "webhookId": "e2528bd6-fd61-54c0-8b86-7e68a50db43c"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HR_ASSISTANT_API_URL }}/api/automation/runs/start",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ request_id: $json.request_id, workflow: $json.workflow, trigger: $json.trigger, n8n_execution_id: $json.n8n_execution_id, data_mode: $json.data_mode }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "e15c91ad-2f6d-53ce-920e-a3817c2ed194",
+      "name": "Register run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        160
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hrAsstApiToken01",
+          "name": "HR Assistant Automation API"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": false,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "9907b199-103d-52ae-93c3-beeac8d89517",
+              "leftValue": "={{ $json.duplicate }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "c5d4649e-42f5-5fc4-b09f-76dde220451b",
+      "name": "Already started?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        920,
+        160
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "740a397f-4109-52f5-9ea5-e340e11261a3",
+      "name": "Duplicate - nothing to do",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1140,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HR_ASSISTANT_API_URL }}/api/automation/reports/attendance",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-HR-Expected-Mode",
+              "value": "={{ $env.HR_ASSISTANT_DATA_MODE }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Prepare run').first().json.payload) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "81140dae-8370-5601-b6f2-7b563640764c",
+      "name": "Generate report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1140,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hrAsstApiToken01",
+          "name": "HR Assistant Automation API"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": false,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a8559c59-480d-5ff3-a619-943fce1587ae",
+              "leftValue": "={{ $json.message_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "2408b69b-136e-5b2d-a207-f7c0bf879f22",
+      "name": "Anything to send?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1360,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// One summary for the run log (counts only - no employee records).\nconst run = $('Prepare run').first().json;\nconst result = $('Generate report').first().json;\nconst sent = result.message_count > 0 ? $input.all().length : 0;\nconst warn = (result.warnings || []).join(' ');\n// The figures are calculated and recorded in the app; e-mail is optional. A completed run is a success.\nconst note = sent > 0 ? ` ${sent} e-mail(s) sent.` : '';\nconst status = 'success';\nconst summary = `${result.summary}${note}${warn ? ' ' + warn : ''}`.slice(0, 500);\nreturn [{ json: { request_id: run.request_id, workflow: run.workflow, status, summary,\n  n8n_execution_id: run.n8n_execution_id } }];\n"
+      },
+      "id": "ed24f8bc-bbc0-5747-affc-85308658a01d",
+      "name": "Collect result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2020,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.HR_ASSISTANT_API_URL }}{{ $json.download_path }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-HR-Expected-Mode",
+              "value": "={{ $env.HR_ASSISTANT_DATA_MODE }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "response": {
+            "response": {
+              "responseFormat": "file"
+            }
+          }
+        }
+      },
+      "id": "71f5ea0d-1a5a-5797-918d-540b4d6acbd9",
+      "name": "Download report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1580,
+        120
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hrAsstApiToken01",
+          "name": "HR Assistant Automation API"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.HR_NOTIFY_FROM }}",
+        "toEmail": "={{ $('Generate report').first().json.messages[0].to }}",
+        "subject": "={{ $('Generate report').first().json.messages[0].subject }}",
+        "emailFormat": "text",
+        "text": "={{ $('Generate report').first().json.messages[0].text }}",
+        "options": {
+          "appendAttribution": false,
+          "attachments": "data"
+        }
+      },
+      "id": "8bbd59e5-591b-5ac2-a49e-0edd1309d71e",
+      "name": "E-mail the report",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1800,
+        120
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "hrAsstSmtpMail01",
+          "name": "HR Assistant SMTP"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HR_ASSISTANT_API_URL }}/api/automation/runs/finish",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "6e385623-1cad-5821-b10c-b86782ae2d36",
+      "name": "Record result",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2240,
+        260
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hrAsstApiToken01",
+          "name": "HR Assistant Automation API"
+        }
+      },
+      "onError": "stopWorkflow",
+      "retryOnFail": false,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Something failed: describe it for the run log (no employee data, short message).\nconst err = $input.first().json;\nconst detail = err.error && (err.error.message || err.error.description);\nconst message = String(detail || err.message || 'A workflow step failed').slice(0, 600);\nlet run;\ntry { run = $('Prepare run').first().json; }\ncatch (e) { run = { workflow: 'attendance_report', request_id: `fail-attendance_report-${$execution.id}` }; }\nlet keys = [];\ntry { keys = $('Generate report').first().json.event_keys || []; } catch (e) {}\nreturn [{ json: { finish: { request_id: run.request_id, workflow: run.workflow || 'attendance_report', status: 'failed',\n  summary: 'The workflow failed.', error: message, n8n_execution_id: String($execution.id) }, keys, message } }];\n"
+      },
+      "id": "ccb04c15-85fc-58cd-959b-41aa084d9915",
+      "name": "Describe failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1580,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HR_ASSISTANT_API_URL }}/api/automation/runs/finish",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.finish) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "325cad9a-d9c1-5d73-8954-cf620ce1907f",
+      "name": "Record failure",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1800,
+        520
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hrAsstApiToken01",
+          "name": "HR Assistant Automation API"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": false,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ $('Describe failure').first().json.message }}"
+      },
+      "id": "afbd48e0-4114-5289-9868-7b5bd0889418",
+      "name": "Stop and mark as failed",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        2240,
+        520
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule: Daily report - weekdays at 18:30": {
+      "main": [
+        [
+          {
+            "node": "Schedule 1 options",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule 1 options": {
+      "main": [
+        [
+          {
+            "node": "Prepare run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule: Weekly report - Fridays at 18:45": {
+      "main": [
+        [
+          {
+            "node": "Schedule 2 options",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule 2 options": {
+      "main": [
+        [
+          {
+            "node": "Prepare run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule: Monthly report (previous month) - 1st of the month": {
+      "main": [
+        [
+          {
+            "node": "Schedule 3 options",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule 3 options": {
+      "main": [
+        [
+          {
+            "node": "Prepare run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook: run from the app": {
+      "main": [
+        [
+          {
+            "node": "Prepare run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare run": {
+      "main": [
+        [
+          {
+            "node": "Register run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Register run": {
+      "main": [
+        [
+          {
+            "node": "Already started?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Describe failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already started?": {
+      "main": [
+        [
+          {
+            "node": "Duplicate - nothing to do",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Generate report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generate report": {
+      "main": [
+        [
+          {
+            "node": "Anything to send?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Describe failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anything to send?": {
+      "main": [
+        [
+          {
+            "node": "Download report",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Collect result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Download report": {
+      "main": [
+        [
+          {
+            "node": "E-mail the report",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Describe failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "E-mail the report": {
+      "main": [
+        [
+          {
+            "node": "Collect result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Describe failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect result": {
+      "main": [
+        [
+          {
+            "node": "Record result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Describe failure": {
+      "main": [
+        [
+          {
+            "node": "Record failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record failure": {
+      "main": [
+        [
+          {
+            "node": "Stop and mark as failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Colombo",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": false,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "active": false,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

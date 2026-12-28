@@ -15,7 +15,8 @@ from config.settings import BASE_DIR, get_settings
 
 ICON_PATH = str(BASE_DIR / "assets" / "images" / "icon.svg")
 LOGO_PATH = str(BASE_DIR / "assets" / "images" / "logo.svg")
-PAGE_PATHS = ("dashboard", "assistant", "employees", "attendance", "leave", "reports", "hr-system", "settings")
+PAGE_PATHS = ("dashboard", "assistant", "employees", "attendance", "leave", "reports", "workflows", "hr-system",
+              "settings")
 
 st.set_page_config(
     page_title="HR AI Assistant",
@@ -31,6 +32,7 @@ from frontend.components import esc, guarded, html  # noqa: E402
 from frontend.dashboard import render_dashboard  # noqa: E402
 from frontend.employees import render_employees  # noqa: E402
 from frontend.hr_system import render_hr_system  # noqa: E402
+from frontend.workflow_automation import render_workflow_automation  # noqa: E402
 from frontend.leave_management import render_leave  # noqa: E402
 from frontend.reports import render_reports  # noqa: E402
 from frontend.settings import render_settings  # noqa: E402
@@ -144,6 +146,8 @@ def main() -> None:
                          url_path="leave"),
         "reports": st.Page(guarded(render_reports), title="Reports & Analytics",
                            icon=NAV_ICONS["Reports & Analytics"], url_path="reports"),
+        "workflows": st.Page(guarded(render_workflow_automation), title="Workflow Automation",
+                             icon=NAV_ICONS["Workflow Automation"], url_path="workflows"),
         "settings": st.Page(guarded(render_settings), title="Settings", icon=NAV_ICONS["Settings"],
                             url_path="settings"),
     }
@@ -156,7 +160,7 @@ def main() -> None:
     current = st.navigation({
         "Overview": [pages["dashboard"], pages["assistant"]],
         "Workforce": [pages["employees"], pages["attendance"], pages["leave"]],
-        "Insights": [pages["reports"]],
+        "Insights": [pages["reports"], pages["workflows"]],
         "System": [pages[k] for k in ("hr-system", "settings") if k in pages],
     })
     if current.url_path == "assistant":

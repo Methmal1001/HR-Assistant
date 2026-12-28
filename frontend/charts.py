@@ -205,3 +205,53 @@ def checkin_scatter(history: pd.DataFrame, height: int = 280) -> go.Figure:
                      range=[7 * 60 + 30, max(10 * 60 + 15, (h["minutes"].max() if len(h) else 0) + 10)])
     fig.update_xaxes(tickformat="%d %b", rangebreaks=WEEKENDS)
     return style(fig, height)
+
+
+# --- Workflow automation -------------------------------------------------------------------------------
+RUN_STATUS_ORDER = ["Success", "Failed", "Running", "Queued", "Skipped"]
+
+
+def _run_colors(pal: dict) -> dict:
+    return {"Success": pal["status"]["Present"], "Failed": pal["status"]["Absent"], "Running": pal["series"][0],
+            "Queued": pal["status"]["Late"], "Skipped": pal["status"]["Not Checked In"]}
+
+
+def execution_trend(df: pd.DataFrame, days: int = 14, height: int = 280) -> go.Figure:
+    """Workflow executions per day, stacked by status (last ``days`` days)."""
+    pal = chart_palette()
+    colors = _run_colors(pal)
+    end = pd.Timestamp.now().normalize()
+    index = pd.date_range(end - pd.Timedelta(days=days - 1), end, freq="D")
+    recent = df[df["Started"] >= index[0]] if len(df) else df
+    counts = (recent.assign(day=recent["Started"].dt.normalize()).pivot_table(
+        index="day", columns="Status", values="Request ID", aggfunc="count", fill_value=0)
+        if len(recent) else pd.DataFrame(index=index))
+    counts = counts.reindex(index, fill_value=0)
+    fig = go.Figure()
+    for status in RUN_STATUS_ORDER:
+        if status not in counts.columns or not counts[status].any():
+            continue
+        fig.add_bar(x=counts.index, y=counts[status], name=status,
+                    marker=dict(color=colors[status], line=dict(width=1, color=pal["surface"])),
+                    hovertemplate=f"{status}: %{{y}}<extra></extra>")
+    fig.update_layout(barmode="stack", hovermode="x unified", barcornerradius=2, bargap=0.3)
+    fig.update_xaxes(tickformat="%d %b", range=[index[0] - pd.Timedelta(hours=12), index[-1] + pd.Timedelta(hours=12)])
+    fig.update_yaxes(title_text="Executions", rangemode="tozero", dtick=1 if counts.to_numpy().sum() < 8 else None)
+    return style(fig, height)
+
+
+def executions_by_workflow(df: pd.DataFrame, height: int = 280) -> go.Figure:
+    """Executions per workflow (horizontal bars, stacked by status)."""
+    pal = chart_palette()
+    colors = _run_colors(pal)
+    pivot = df.pivot_table(index="Workflow", columns="Status", values="Request ID", aggfunc="count", fill_value=0)
+    pivot = pivot.loc[pivot.sum(axis=1).sort_values().index]
+    fig = go.Figure()
+    for status in RUN_STATUS_ORDER:
+        if status in pivot.columns and pivot[status].any():
+            fig.add_bar(y=pivot.index, x=pivot[status], name=status, orientation="h",
+                        marker=dict(color=colors[status], line=dict(width=1, color=pal["surface"])),
+                        hovertemplate=f"%{{y}} - {status}: %{{x}}<extra></extra>")
+    fig.update_layout(barmode="stack", hovermode="y unified", bargap=0.35)
+    fig.update_xaxes(title_text="Executions", showgrid=True, gridcolor=pal["grid"], rangemode="tozero")
+    return style(fig, height)

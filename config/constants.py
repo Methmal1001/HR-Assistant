@@ -61,6 +61,7 @@ NAV_ICONS = {
     "Attendance Management": ":material/event_available:",
     "Leave Management": ":material/beach_access:",
     "Reports & Analytics": ":material/analytics:",
+    "Workflow Automation": ":material/account_tree:",
     "Settings": ":material/settings:",
 }
 

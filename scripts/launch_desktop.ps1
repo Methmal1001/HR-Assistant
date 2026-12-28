@@ -18,6 +18,28 @@ function Test-App {
     catch { $false }
 }
 
+function Test-Url($u) {
+    try { (Invoke-WebRequest $u -UseBasicParsing -TimeoutSec 2).StatusCode -eq 200 } catch { $false }
+}
+
+# Workflow automation (optional): when N8N_ENABLED=true in .env, also start the automation API
+# and the local n8n (run_n8n.bat), each in its own minimised window, unless already running.
+$envFile = Join-Path $root ".env"
+$n8nOn = (Test-Path $envFile) -and
+         (Select-String -Path $envFile -Pattern '^\s*N8N_ENABLED\s*=\s*"?(true|1|yes)"?\s*$' -Quiet)
+if ($n8nOn -and (Test-Path $py)) {
+    if (-not (Test-Url "http://127.0.0.1:8765/api/automation/health")) {
+        $apiCmd = "`$Host.UI.RawUI.WindowTitle = 'HR Assistant - automation API (close to stop)'; " +
+                  "& '$py' -m services.automation_api"
+        Start-Process powershell -WorkingDirectory $root -WindowStyle Minimized -ArgumentList @(
+            "-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", $apiCmd)
+    }
+    if (-not (Test-Url "http://127.0.0.1:5678/healthz")) {
+        Start-Process powershell -WorkingDirectory $root -WindowStyle Minimized -ArgumentList @(
+            "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $root "scripts\run_n8n.ps1"))
+    }
+}
+
 if (-not (Test-App)) {
     if (-not (Test-Path $py)) {
         # First run on this PC: run.ps1 creates the environment and installs packages.

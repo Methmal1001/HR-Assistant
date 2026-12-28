@@ -1,0 +1,611 @@
+{
+  "id": "hrAsstWfLeave001",
+  "name": "HR Assistant - Leave Request Notifications",
+  "nodes": [
+    {
+      "parameters": {
+        "jsCode": "// Turns the trigger (schedule, app webhook or event webhook) into one run description.\n// Only known, non-personal fields are passed on; the HR Assistant validates them again.\nconst WF = 'leave_notifications';\nconst ALLOWED_PARAMS = [\"mode\"];\nconst EVENT_FIELDS = [\"event_type\", \"leave_id\", \"occurred_at\", \"source\"];\nconst input = $input.first().json;\nconst fromWebhook = input.headers !== undefined && input.body !== undefined;\nconst body = fromWebhook && input.body && typeof input.body === 'object' ? input.body : {};\nif (body.request_id !== undefined && !/^[A-Za-z0-9][A-Za-z0-9._:-]{5,99}$/.test(String(body.request_id))) {\n  throw new Error('Invalid request_id');\n}\nif (body.workflow !== undefined && body.workflow !== WF) {\n  throw new Error(`This webhook belongs to ${WF}, not ${body.workflow}`);\n}\nlet trigger = 'schedule';\nlet requestId = `sched-${WF}-${$execution.id}`;\nlet dataMode = null;\nlet raw = fromWebhook ? body.params : input.params;\nif (fromWebhook) {\n  trigger = ['manual', 'test'].includes(body.trigger) ? body.trigger : 'webhook';\n  requestId = body.request_id ? String(body.request_id) : `evt-${WF}-${$execution.id}`;\n  dataMode = ['demo', 'live'].includes(body.data_mode) ? body.data_mode : null;\n}\nconst params = {};\nif (raw && typeof raw === 'object' && !Array.isArray(raw)) {\n  for (const k of ALLOWED_PARAMS) if (raw[k] !== undefined) params[k] = raw[k];\n}\nlet payload = params;\nconst ev = body.event && typeof body.event === 'object' ? body.event : (body.event_type ? body : null);\nif (ev && EVENT_FIELDS.length) {\n  const event = {};\n  for (const f of EVENT_FIELDS) if (ev[f] !== undefined && ev[f] !== null) event[f] = ev[f];\n  payload = { mode: 'event', event };\n}\nreturn [{ json: { workflow: WF, request_id: requestId, trigger, data_mode: dataMode, payload,\n  n8n_execution_id: String($execution.id) } }];\n"
+      },
+      "id": "22c20d23-6b73-53f9-9c24-c302d0d28d82",
+      "name": "Prepare run",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "*/15 8-18 * * 1-5"
+            }
+          ]
+        }
+      },
+      "id": "cebe06da-1343-50b2-b9aa-bd11e4306d84",
+      "name": "Schedule: Every 15 minutes, weekdays 08:00-18:59",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "raw",
+        "jsonOutput": "{\n  \"params\": {\n    \"mode\": \"scan\"\n  }\n}",
+        "options": {}
+      },
+      "id": "66164f8a-e3ca-5e71-8f90-92e54417a28f",
+      "name": "Schedule 1 options",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "hr-assistant-leave-notifications",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "ad29b2aa-7239-51b5-aa1f-d44ae34d3331",
+      "name": "Webhook: app or event",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        110,
+        160
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hrAsstWebhook001",
+          "name": "HR Assistant Webhook Secret"
+        }
+      },
+      "webhookId": "fe5f56da-1069-5127-8e62-69d0e662d851"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HR_ASSISTANT_API_URL }}/api/automation/runs/start",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ request_id: $json.request_id, workflow: $json.workflow, trigger: $json.trigger, n8n_execution_id: $json.n8n_execution_id, data_mode: $json.data_mode }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "9adc284a-87a1-5876-b474-88d6c8bc8915",
+      "name": "Register run",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        160
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hrAsstApiToken01",
+          "name": "HR Assistant Automation API"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": false,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "41df0834-c9ca-50f3-9764-fe1c70d75588",
+              "leftValue": "={{ $json.duplicate }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "0fdc85cb-3c57-534b-a6a4-8c503a468a75",
+      "name": "Already started?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        920,
+        160
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "be6ae6db-7f7b-56c6-b2d9-9e275693d638",
+      "name": "Duplicate - nothing to do",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1140,
+        20
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HR_ASSISTANT_API_URL }}/api/automation/leave/notifications",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-HR-Expected-Mode",
+              "value": "={{ $env.HR_ASSISTANT_DATA_MODE }}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Prepare run').first().json.payload) }}",
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "id": "bc63f10f-7f27-5fb8-a938-c3e346dd970b",
+      "name": "Prepare leave notifications",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1140,
+        200
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hrAsstApiToken01",
+          "name": "HR Assistant Automation API"
+        }
+      },
+      "onError": "continueErrorOutput",
+      "retryOnFail": false,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a64aaa77-35d9-5654-8481-3ada9e0a0b85",
+              "leftValue": "={{ $json.message_count }}",
+              "rightValue": 0,
+              "operator": {
+                "type": "number",
+                "operation": "gt"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "68c6947d-f7de-5538-918b-a26b91b13ddf",
+      "name": "Anything to send?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1360,
+        200
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// One summary for the run log (counts only - no employee records).\nconst run = $('Prepare run').first().json;\nconst result = $('Prepare leave notifications').first().json;\nconst sent = result.message_count > 0 ? $input.all().length : 0;\nconst warn = (result.warnings || []).join(' ');\n// The figures are calculated and recorded in the app; e-mail is optional. A completed run is a success.\nconst note = sent > 0 ? ` ${sent} e-mail(s) sent.` : '';\nconst status = 'success';\nconst summary = `${result.summary}${note}${warn ? ' ' + warn : ''}`.slice(0, 500);\nreturn [{ json: { request_id: run.request_id, workflow: run.workflow, status, summary,\n  n8n_execution_id: run.n8n_execution_id } }];\n"
+      },
+      "id": "72c84a65-a36f-5792-9fdb-466bdb3a6be3",
+      "name": "Collect result",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2020,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "messages",
+        "options": {}
+      },
+      "id": "6d8366bd-f971-5cdc-ab8d-f69c6a6b13ac",
+      "name": "One item per e-mail",
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        1580,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $env.HR_NOTIFY_FROM }}",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "text",
+        "text": "={{ $json.text }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "0bd2754e-9ad4-57eb-bc87-b340fe9d0317",
+      "name": "E-mail HR",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1800,
+        120
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "hrAsstSmtpMail01",
+          "name": "HR Assistant SMTP"
+        }
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HR_ASSISTANT_API_URL }}/api/automation/runs/finish",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "4ad0d17b-fb03-5463-adc5-61917aac962a",
+      "name": "Record result",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2240,
+        260
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hrAsstApiToken01",
+          "name": "HR Assistant Automation API"
+        }
+      },
+      "onError": "stopWorkflow",
+      "retryOnFail": false,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "jsCode": "// Something failed: describe it for the run log (no employee data, short message).\nconst err = $input.first().json;\nconst detail = err.error && (err.error.message || err.error.description);\nconst message = String(detail || err.message || 'A workflow step failed').slice(0, 600);\nlet run;\ntry { run = $('Prepare run').first().json; }\ncatch (e) { run = { workflow: 'leave_notifications', request_id: `fail-leave_notifications-${$execution.id}` }; }\nlet keys = [];\ntry { keys = $('Prepare leave notifications').first().json.event_keys || []; } catch (e) {}\nreturn [{ json: { finish: { request_id: run.request_id, workflow: run.workflow || 'leave_notifications', status: 'failed',\n  summary: 'The workflow failed.', error: message, n8n_execution_id: String($execution.id) }, keys, message } }];\n"
+      },
+      "id": "3534fcd7-1e3e-596c-9533-0ad8d5452454",
+      "name": "Describe failure",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1580,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HR_ASSISTANT_API_URL }}/api/automation/runs/finish",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.finish) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "9d5d0cae-ca37-5eed-8946-bcc1fe89c242",
+      "name": "Record failure",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1800,
+        520
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hrAsstApiToken01",
+          "name": "HR Assistant Automation API"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": false,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.HR_ASSISTANT_API_URL }}/api/automation/events/release",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ keys: $('Describe failure').first().json.keys }) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "d590d6b9-e12b-5c48-8aeb-2e700ce0c6ed",
+      "name": "Release events for retry",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2020,
+        520
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hrAsstApiToken01",
+          "name": "HR Assistant Automation API"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": false,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ $('Describe failure').first().json.message }}"
+      },
+      "id": "bc751df8-cf86-549a-bae3-151bcdc6c662",
+      "name": "Stop and mark as failed",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        2240,
+        520
+      ]
+    }
+  ],
+  "connections": {
+    "Schedule: Every 15 minutes, weekdays 08:00-18:59": {
+      "main": [
+        [
+          {
+            "node": "Schedule 1 options",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule 1 options": {
+      "main": [
+        [
+          {
+            "node": "Prepare run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Webhook: app or event": {
+      "main": [
+        [
+          {
+            "node": "Prepare run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare run": {
+      "main": [
+        [
+          {
+            "node": "Register run",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Register run": {
+      "main": [
+        [
+          {
+            "node": "Already started?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Describe failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Already started?": {
+      "main": [
+        [
+          {
+            "node": "Duplicate - nothing to do",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Prepare leave notifications",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare leave notifications": {
+      "main": [
+        [
+          {
+            "node": "Anything to send?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Describe failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anything to send?": {
+      "main": [
+        [
+          {
+            "node": "One item per e-mail",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Collect result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One item per e-mail": {
+      "main": [
+        [
+          {
+            "node": "E-mail HR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "E-mail HR": {
+      "main": [
+        [
+          {
+            "node": "Collect result",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Describe failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect result": {
+      "main": [
+        [
+          {
+            "node": "Record result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Describe failure": {
+      "main": [
+        [
+          {
+            "node": "Record failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Record failure": {
+      "main": [
+        [
+          {
+            "node": "Release events for retry",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Release events for retry": {
+      "main": [
+        [
+          {
+            "node": "Stop and mark as failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Colombo",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": false,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "active": false,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

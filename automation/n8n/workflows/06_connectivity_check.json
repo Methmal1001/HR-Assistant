@@ -1,0 +1,135 @@
+{
+  "id": "hrAsstWfConnChk1",
+  "name": "HR Assistant - Connectivity Check",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "hr-assistant-connectivity-check",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "bbbfb64a-2f26-5c75-a08a-b8dcc7900f26",
+      "name": "Webhook: test from the app",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        160
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hrAsstWebhook001",
+          "name": "HR Assistant Webhook Secret"
+        }
+      },
+      "webhookId": "ac334fe0-ec00-5e56-ac07-d5ddd7b999b7"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Accept only the app's connectivity test.\nconst body = $input.first().json.body || {};\nif (body.workflow !== 'connectivity_check') throw new Error('Not a connectivity test');\nconst id = String(body.request_id || '');\nif (!/^[A-Za-z0-9][A-Za-z0-9._:-]{5,99}$/.test(id)) throw new Error('Invalid request_id');\nreturn [{ json: { request_id: id } }];\n"
+      },
+      "id": "b8b36d56-3c99-50e6-8725-dac7b1d9c0ab",
+      "name": "Check request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.HR_ASSISTANT_API_URL }}/api/automation/ping",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 10000
+        }
+      },
+      "id": "b1a7596d-d35b-534d-afd7-e37bdffaa024",
+      "name": "Call the automation API",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        160
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": "hrAsstApiToken01",
+          "name": "HR Assistant Automation API"
+        }
+      },
+      "onError": "continueRegularOutput",
+      "retryOnFail": false,
+      "maxTries": 3,
+      "waitBetweenTries": 2000
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, request_id: $('Check request').first().json.request_id, n8n_to_app: $json.ok === true }) }}",
+        "options": {}
+      },
+      "id": "7d8d84b0-c906-5466-89fc-92bdbc0936ed",
+      "name": "Answer the app",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        660,
+        160
+      ]
+    }
+  ],
+  "connections": {
+    "Webhook: test from the app": {
+      "main": [
+        [
+          {
+            "node": "Check request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check request": {
+      "main": [
+        [
+          {
+            "node": "Call the automation API",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Call the automation API": {
+      "main": [
+        [
+          {
+            "node": "Answer the app",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Colombo",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": false,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "active": false,
+  "pinData": {},
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

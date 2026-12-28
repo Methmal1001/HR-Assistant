@@ -1,0 +1,60 @@
+# n8n (self-hosted Community edition) for the HR AI Assistant workflow automation.
+#
+#   cd automation
+#   copy .env.example .env        (then fill in the values - see README.md)
+#   docker compose up -d          start          docker compose logs -f n8n     logs
+#   docker compose down           stop (data stays in the n8n_data volume)
+#
+# Only n8n runs in Docker. The HR AI Assistant (Streamlit), its automation API and Ollama keep running on
+# Windows. Inside the container "localhost" is the container itself, so n8n reaches the automation API on
+# the Windows host through host.docker.internal.
+
+name: hr-assistant-automation
+
+services:
+  n8n:
+    image: docker.n8n.io/n8nio/n8n:${N8N_VERSION:-latest}  # pin a tested version for production
+    container_name: hr-assistant-n8n
+    restart: unless-stopped
+    ports:
+      # Only this computer can open n8n. For other users put a reverse proxy with HTTPS and
+      # authentication in front of it - never expose port 5678 directly to a network.
+      - "127.0.0.1:5678:5678"
+    environment:
+      GENERIC_TIMEZONE: Asia/Colombo
+      TZ: Asia/Colombo
+      N8N_HOST: ${N8N_HOST:-localhost}
+      N8N_PORT: "5678"
+      N8N_PROTOCOL: ${N8N_PROTOCOL:-http}
+      WEBHOOK_URL: ${N8N_WEBHOOK_URL:-http://localhost:5678/}
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?Set N8N_ENCRYPTION_KEY in automation/.env}
+      N8N_SECURE_COOKIE: ${N8N_SECURE_COOKIE:-false}  # true when n8n is served over HTTPS
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_VERSION_NOTIFICATIONS_ENABLED: "false"
+      N8N_PUBLIC_API_DISABLED: "false"  # the app reads workflow status and executions with an API key
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      N8N_RUNNERS_ENABLED: "true"
+      # The workflows read only the three HR_* variables below in node expressions.
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "false"
+      # Keep failed executions for 14 days (successful ones are not stored by these workflows).
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: "336"
+      # --- used by the HR Assistant workflows (no secrets here - those are n8n credentials) ---
+      HR_ASSISTANT_API_URL: ${HR_ASSISTANT_API_URL:-http://host.docker.internal:8765}
+      HR_ASSISTANT_DATA_MODE: ${HR_ASSISTANT_DATA_MODE:-demo}
+      HR_NOTIFY_FROM: ${HR_NOTIFY_FROM:-hr-automation@example.com}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # also works on Linux Docker Engine
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./n8n/workflows:/import/workflows:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:5678/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 40s
+
+volumes:
+  n8n_data:

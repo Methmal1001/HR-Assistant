@@ -21,6 +21,7 @@ from repositories.factory import create_repositories
 from services.api_tools import ApiTools
 from services.attendance_action import AttendanceActionService
 from services.attendance_service import AttendanceService
+from services.automation_service import AutomationService, build_automation
 from services.chat_history_service import ChatHistoryService
 from services.dashboard_service import DashboardService
 from services.demo_data import refresh_if_stale
@@ -47,6 +48,7 @@ class ServiceContainer:
     user: object | None = None  # services.auth_service.UserSession when signed in (DATA_SOURCE=api)
     api: HRApiGateway | None = None  # every HR API endpoint, with the user's session (DATA_SOURCE=api)
     actions: AttendanceActionService | None = None  # AI actions that change HR data (confirmed by the user)
+    automation: AutomationService | None = None  # n8n workflow automation (optional; N8N_ENABLED)
 
 
 def build_container(settings: Settings, repositories: RepositoryBundle | None = None,
@@ -79,7 +81,7 @@ def build_container(settings: Settings, repositories: RepositoryBundle | None = 
         actions = AttendanceActionService(gateway, employees, ollama, attendance.reference_date())
     chats = ChatHistoryService(JsonChatRepository(chat_dir(settings, user)))
     return ServiceContainer(settings, repos, employees, attendance, leave, reports, dashboard, ollama, ai, chats, user,
-                            gateway, actions)
+                            gateway, actions, build_automation(settings))
 
 
 def expected_today(repos: RepositoryBundle, employees: EmployeeService):
