@@ -14,6 +14,7 @@ from frontend.components import chip, esc, html, icon, page_header
 from frontend.state import current_ollama_status, get_services
 from models.chat import ChatMessage, Conversation
 from repositories.chat_repository import ChatHistoryError
+from services.attendance_action import is_cancel
 from services.chat_history_service import report_bytes, table_to_frame
 from services.ollama_service import OllamaError
 from utils.formatters import fmt_datetime
@@ -22,6 +23,7 @@ logger = logging.getLogger(__name__)
 
 ACTIVE_KEY = "chat_active_conversation"   # Conversation being shown (None = new, unsaved chat)
 PENDING_KEY = "chat_pending_prompt"
+CLARIFY_KEY = "chat_clarify_request"      # the original request, kept while we wait for the user's answer
 AVATARS = {"assistant": ":material/smart_toy:", "user": ":material/person:"}
 XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 MAX_QUESTION = 1000
@@ -45,6 +47,7 @@ def _new_chat() -> None:
     st.session_state[ACTIVE_KEY] = None
     st.session_state.pop(PENDING_KEY, None)
     st.session_state.pop(chat_actions.DRAFT_KEY, None)
+    st.session_state.pop(CLARIFY_KEY, None)
 
 
 def _open_chat(conversation_id: str) -> None:
@@ -116,18 +119,27 @@ def _user_bubble(text: str) -> None:
     html(f'<div class="hr-role-user">{esc(text)}</div>')
 
 
+def _render_clarify(msg: ChatMessage, key: str) -> None:
+    """Quick-reply chips under a clarifying question; clicking one answers it. Typing also works."""
+    if not msg.clarify_options:
+        return
+    cols = st.columns(len(msg.clarify_options))
+    for i, option in enumerate(msg.clarify_options):
+        cols[i].button(option, key=f"clarify_{key}_{i}", on_click=_ask, args=(option,), width="stretch")
+
+
 def _render_extras(msg: ChatMessage, key: str) -> None:
     if msg.report:
         st.download_button(
             f"Download {msg.report.title} (.xlsx)", data=report_bytes(msg.report), file_name=msg.report.filename,
             mime=XLSX_MIME, icon=":material/download:", key=f"chat_dl_{key}", type="primary",
         )
-    if msg.tables:
-        with st.expander("Data used for this answer", icon=":material/table_view:"):
-            for t_index, table in enumerate(msg.tables):
-                st.caption(table.title)
-                st.dataframe(table_to_frame(table), hide_index=True, width="stretch",
-                             key=f"chat_tbl_{key}_{t_index}")
+    # The detailed tables are shown directly (not hidden in a collapsed panel) so the data the user asked
+    # for is always visible and does not depend on the local model re-typing it.
+    for t_index, table in enumerate(msg.tables):
+        st.caption(table.title)
+        st.dataframe(table_to_frame(table), hide_index=True, width="stretch",
+                     key=f"chat_tbl_{key}_{t_index}")
     if msg.meta:
         html(f'<div class="hr-msg-meta">{esc(msg.meta)}</div>')
 
@@ -144,6 +156,7 @@ def _render_history(conv: Conversation | None) -> None:
                 st.warning(msg.warning, icon=":material/cloud_off:")
             st.markdown(msg.content)
             chat_actions.render(msg)
+            _render_clarify(msg, f"{conv.id}_{i}")
             _render_extras(msg, f"{conv.id}_{i}")
 
 
@@ -169,6 +182,25 @@ def _answer(question: str) -> bool:
             chat_actions.render(msg)
             _render_extras(msg, f"{conv.id}_{len(conv.messages) - 1}")
             return created
+
+        # Multi-turn clarification: if we asked a follow-up last turn, merge the user's answer with the
+        # original request; otherwise check whether this request is too vague and ask once before answering.
+        pending_request = st.session_state.pop(CLARIFY_KEY, None)
+        if pending_request and not is_cancel(question):
+            question = f"{pending_request} for {question}"
+        elif not pending_request:
+            clarify = svc.ai.needs_clarification(question)
+            if clarify is not None:
+                st.session_state[CLARIFY_KEY] = question
+                content = f"{clarify.question}\n\nReply with a period, or pick one below."
+                st.markdown(content)
+                msg = svc.chats.assistant_message(content, meta="I need one more detail",
+                                                  clarify_options=clarify.options)
+                conv.messages.append(msg)
+                _save(conv)
+                _render_clarify(msg, f"{conv.id}_{len(conv.messages) - 1}")
+                return created
+
         started = time.perf_counter()
         try:
             with st.spinner("Analysing HR data..."):

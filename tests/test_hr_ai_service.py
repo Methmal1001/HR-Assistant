@@ -68,6 +68,70 @@ def test_department_listing(container):
     assert all(name in ctx.facts for name in it["employee_name"])
 
 
+def test_detailed_request_shows_per_employee_times(container):
+    # A "full/detailed" attendance request must give the per-employee breakdown with in/out times,
+    # not just the department summary.
+    ctx = container.ai.build_context("I want a full attendance report including each employee's in and out times")
+    detail = [t for t in ctx.tables if t.title.startswith("Attendance detail")]
+    assert detail, [t.title for t in ctx.tables]
+    cols = list(detail[0].data.columns)
+    assert "Check-in" in cols and "Check-out" in cols and "Status" in cols
+    assert "ATTENDANCE DETAIL" in ctx.facts
+
+
+def test_plain_request_stays_a_summary(container):
+    ctx = container.ai.build_context("Give me today's attendance summary.")
+    titles = [t.title for t in ctx.tables]
+    assert any(t.startswith("Attendance by department") for t in titles)
+    assert not any(t.startswith("Attendance detail") for t in titles)
+
+
+def test_location_request_is_told_not_available(container):
+    # Locations are not in the data; the assistant must be told to say so, not silently return a summary.
+    ctx = container.ai.build_context("Show today's attendance with each employee's check-in location")
+    assert "LOCATION DATA" in ctx.facts and "not available" in ctx.facts
+
+
+def test_classify_intents_fallback_picks_known_intent(container, monkeypatch):
+    monkeypatch.setattr(container.ai.ollama, "chat_json", lambda *a, **k: {"intents": ["attendance"]})
+    assert container.ai.classify_intents("how did the team do turning up this morning") == ["attendance"]
+
+
+def test_classify_intents_fallback_is_safe_when_model_down(container, monkeypatch):
+    def boom(*a, **k):
+        raise RuntimeError("ollama offline")
+    monkeypatch.setattr(container.ai.ollama, "chat_json", boom)
+    assert container.ai.classify_intents("anything at all") == []
+
+
+def test_vague_report_asks_for_a_period(container):
+    c = container.ai.needs_clarification("give me a downloadable attendance summary report of each department")
+    assert c is not None and "period" in c.question.lower()
+    assert c.options  # quick replies are offered
+
+
+def test_report_with_a_period_is_not_questioned(container):
+    assert container.ai.needs_clarification("attendance report for yesterday") is None
+    assert container.ai.needs_clarification("monthly attendance report for November") is None
+    assert container.ai.needs_clarification("department-wise attendance report for this month") is None
+
+
+def test_non_report_questions_are_not_questioned(container):
+    assert container.ai.needs_clarification("who was late today?") is None
+    assert container.ai.needs_clarification("how many employees are on leave?") is None
+    # leave report defaults to the whole year, so it is not treated as missing a period
+    assert container.ai.needs_clarification("export the leave report") is None
+
+
+def test_merged_answer_generates_the_report(container):
+    # Simulates the UI merging the original vague request with the user's answer.
+    original = "give me a downloadable attendance summary report of each department"
+    merged = f"{original} for This month"
+    assert container.ai.needs_clarification(merged) is None
+    ctx = container.ai.build_context(merged)
+    assert ctx.report is not None and "Attendance Report" in ctx.report.title
+
+
 def test_report_request_generates_real_file(container):
     ctx = container.ai.build_context("Generate an attendance report.")
     assert ctx.report is not None and ctx.report_bytes

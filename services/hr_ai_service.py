@@ -47,11 +47,34 @@ INTENT_PATTERNS: dict[str, str] = {
     "list": r"\b(show|list|who|which|names?|employees in|staff in|members|people in)\b",
 }
 
+# A modifier, not a data source: the user wants the per-employee breakdown (with check-in/out times),
+# not the department summary. Matches "detailed", "per employee", "in/out times", "full/complete report", etc.
+DETAIL_PATTERN = (r"\bdetail(s|ed)?\b|per[- ]?employee|each (employee|person|staff|one)|individual|"
+                  r"every (employee|person|one)|everyone'?s|\bin[-/ ]?out\b|in[- ]?times?|out[- ]?times?|"
+                  r"check[- ]?in|check[- ]?out|\btime ?sheet\b|\bfull\b|\bcomplete\b|"
+                  r"times? (and|with|&|\+)|with (times?|check|hours)|name[- ]?wise|employee[- ]?wise")
+
+# The HR system stores check-in/out TIMES and the source, but never where a punch happened.
+LOCATION_PATTERN = r"\blocations?\b|\bgeo(location|graph)?|\bgps\b|\bwhere (did|were|was|do|does)\b|\bco-?ordinates?\b"
+
 
 @dataclass
 class DataTable:
     title: str
     data: pd.DataFrame
+
+
+@dataclass
+class Clarification:
+    """A follow-up question to ask when the request is missing something needed to answer well."""
+    question: str
+    options: list[str] = field(default_factory=list)  # quick-reply suggestions the user can click
+
+
+# A period is named when any of these appears (parse_date / parse_month cover dates and month names).
+PERIOD_PATTERN = (r"\btoday\b|\byesterday\b|\bthis (week|month|year)\b|\blast (week|month|year)\b|"
+                  r"\blast \d+ days?\b|\b(daily|weekly|monthly|yearly|annual)\b|\bthis morning\b|"
+                  r"\bso far\b|\bbetween\b.+\band\b|\bfrom\b.+\bto\b|\d{4}-\d{1,2}-\d{1,2}|\d{1,2}[/-]\d{1,2}")
 
 
 @dataclass
@@ -201,6 +224,26 @@ class HRAIService:
             intents.remove("headcount")
         return intents
 
+    def classify_intents(self, question: str) -> list[str]:
+        """Fallback when the keyword rules match nothing: let the local model map the question to the
+        known intents. It can only PICK from the existing intents (constrained output) - it never invents
+        data or figures. Returns [] on any model/parse error, so the rules-only path still works offline."""
+        allowed = list(INTENT_PATTERNS.keys()) + ["on_leave"]
+        schema = {"type": "object", "properties": {
+            "intents": {"type": "array", "items": {"type": "string", "enum": allowed}}}, "required": ["intents"]}
+        try:
+            result = self.ollama.chat_json(
+                [{"role": "system", "content": "You label an HR officer's question with which HR data it needs. "
+                  "Choose only from the allowed intent labels; pick none if truly unrelated to HR. "
+                  "Do not answer the question and do not invent any data."},
+                 {"role": "user", "content": question[:500]}],
+                schema, max_tokens=80)
+        except Exception:  # noqa: BLE001 - the model is optional; fall back to rules only
+            logger.info("LLM intent fallback unavailable; using rules only")
+            return []
+        picked = result.get("intents") if isinstance(result, dict) else None
+        return [i for i in picked if i in allowed] if isinstance(picked, list) else []
+
     # --- Fact builders --------------------------------------------------------------
     def _snapshot(self, ref: dt.date) -> str:
         head = self.employees.headcount()
@@ -283,6 +326,25 @@ class HRAIService:
             tables.append(DataTable(f"Attendance by department - {fmt_date(day)}", t))
             lines.append("By department:\n" + table_text(t))
         return "\n".join(lines)
+
+    def _attendance_detail(self, day: dt.date, dept: str | None, tables: list[DataTable]) -> str:
+        """Per-employee breakdown for one day: status with check-in/out times and hours (not a summary)."""
+        ok, note = self._day_or_note(day)
+        if not ok:
+            return note
+        df = self.attendance.records(day, day, department=dept)
+        scope = f" in {dept}" if dept else ""
+        if df.empty:
+            return f"ATTENDANCE DETAIL on {fmt_date(day, long=True)}{scope}: no attendance records."
+        df = df.sort_values(["department", "employee_name"])
+        t = pd.DataFrame({
+            "Employee": df["employee_name"], "ID": df["employee_id"], "Department": df["department"],
+            "Status": df["status"], "Check-in": df["check_in"].map(fmt_time),
+            "Check-out": df["check_out"].map(fmt_time), "Hours": df["work_hours"],
+        }).reset_index(drop=True)
+        tables.append(DataTable(f"Attendance detail - {fmt_date(day)}{scope}", t))
+        return (f"ATTENDANCE DETAIL on {fmt_date(day, long=True)}{scope}: {len(t)} employee(s), each with status, "
+                "check-in and check-out times and hours worked.\n" + table_text(t))
 
     def _status_list(self, day: dt.date, dept: str | None, status: str, tables: list[DataTable]) -> str:
         ok, note = self._day_or_note(day)
@@ -467,6 +529,25 @@ class HRAIService:
                   "Reports & Analytics page.")
         return text, report, content
 
+    def needs_clarification(self, question: str) -> Clarification | None:
+        """Decide whether the request is too vague to answer well. Returns a follow-up question, or None.
+
+        Currently targets downloadable reports with no period stated (e.g. "a downloadable attendance summary
+        report of each department" - which month?). The question is asked once; after the user answers, the
+        answer is merged with the original request and the report is generated."""
+        q = question.lower()
+        intents = self.detect_intents(question)
+        if "report" not in intents:
+            return None
+        ref = self.attendance.reference_date()
+        has_period = bool(parse_date(question, ref) or parse_month(question, ref)
+                          or re.search(PERIOD_PATTERN, q))
+        if has_period or re.search(r"\bleaves?\b", q):  # leave report defaults to the whole year
+            return None
+        return Clarification(
+            question="Which period should the report cover?",
+            options=["Today", "Yesterday", "This month", "Last month"])
+
     # --- Public API ---------------------------------------------------------------------
     def build_context(self, question: str) -> QueryContext:
         ref = self.attendance.reference_date()
@@ -477,6 +558,11 @@ class HRAIService:
         day = parse_date(question, ref)
         month = parse_month(question, ref) if not day else None
         dept = depts[0] if len(depts) == 1 else None
+        # Rules first; fall back to the local model only when the keywords matched nothing and there is no
+        # employee or department to anchor the answer (keeps fast questions fast, offline still works).
+        if not intents and not emp_matches and not depts:
+            intents = self.classify_intents(question)
+        wants_detail = bool(re.search(DETAIL_PATTERN, q))
         tables: list[DataTable] = []
         sections = ["COMPANY SNAPSHOT\n" + self._snapshot(ref)]
         report = report_bytes = None
@@ -499,13 +585,22 @@ class HRAIService:
             sections.append(self._month(y, m, dept, tables))
         elif attendance_focus or (day and "leave" not in intents):
             if "attendance" in intents or not ({"absent", "late"} & set(intents)):
-                sections.append(self._attendance_day(target_day, dept, tables))
+                if wants_detail:
+                    sections.append(self._attendance_detail(target_day, dept, tables))
+                else:
+                    sections.append(self._attendance_day(target_day, dept, tables))
             if "absent" in intents:
                 sections.append(self._status_list(target_day, dept, "Absent", tables))
             if "late" in intents:
                 sections.append(self._status_list(target_day, dept, "Late", tables))
             if "attendance" in intents and "summary" in q:
                 sections.append(self._on_leave(target_day, dept, []))
+            if re.search(LOCATION_PATTERN, q):
+                sections.append(
+                    "LOCATION DATA: The HR system records each check-in and check-out TIME and the source "
+                    "(Biometric / Mobile App / Manual), but NOT the physical location or GPS of a punch. "
+                    "Tell the user that check-in/check-out locations are not available in the HR data; only the "
+                    "times and the source are.")
 
         if "on_leave" in intents:
             sections.append(self._on_leave(target_day, dept, tables))
@@ -560,8 +655,11 @@ class HRAIService:
             "contains an ACTION RESULT saying it was. If a report was generated, tell the user to use the download "
             "button below your answer. If no report was generated, do not say one was. Never write download links, "
             "buttons, URLs or file paths yourself - the application displays the real download button.\n"
-            "5. Be concise and professional: give the direct answer first, then the key supporting details. Use "
-            "short bullet points, and a markdown table when listing several employees. Do not dump the whole context.\n"
+            "5. Be concise and professional: give the direct answer first, then a short summary of the key figures "
+            "(totals and a few notable names). The application already displays the detailed data tables and any "
+            "download button directly below your answer, so do NOT reproduce long lists or large tables row by row - "
+            "summarise them and refer the user to the table shown below. Use short bullet points. A small markdown "
+            "table (a handful of rows) is fine; never re-type dozens of rows. Do not dump the whole context.\n"
             "6. For general HR questions not about this company's data, you may give brief general guidance, clearly "
             "labelled as general guidance rather than company policy.\n"
             "7. The data is fictional demonstration data; mention this only if asked about data sources or real people."

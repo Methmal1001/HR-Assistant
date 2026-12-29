@@ -89,7 +89,8 @@ class ChatHistoryService:
 
     @staticmethod
     def assistant_message(content: str, *, tables=(), report=None, report_data: bytes | None = None,
-                          meta: str | None = None, warning: str | None = None) -> ChatMessage:
+                          meta: str | None = None, warning: str | None = None,
+                          clarify_options: list[str] | None = None) -> ChatMessage:
         """Build an assistant message from an AI answer (tables are `DataTable`s with .title and .data)."""
         saved_report = None
         if report is not None and report_data:
@@ -98,4 +99,5 @@ class ChatHistoryService:
         return ChatMessage(
             role="assistant", content=content, meta=meta, warning=warning, report=saved_report,
             tables=[table_to_model(t.title, t.data) for t in tables],
+            clarify_options=list(clarify_options or []),
         )

@@ -47,6 +47,7 @@ class ChatMessage(DomainModel):
     tables: list[ChatTable] = Field(default_factory=list)
     report: ChatReport | None = None
     action: ChatAction | None = None
+    clarify_options: list[str] = Field(default_factory=list)  # quick-reply chips for a clarifying question
 
 
 class Conversation(DomainModel):
